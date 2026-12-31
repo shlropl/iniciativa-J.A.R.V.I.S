@@ -1,0 +1,55 @@
+package com.ultron.phone
+
+import android.graphics.Color
+import android.os.Bundle
+import android.view.View
+import android.webkit.WebView
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+class MainActivity : TauriActivity() {
+  private var page: WebView? = null
+
+  override fun onWebViewCreate(webView: WebView) {
+    page = webView
+    BackgroundService.onStop = { webView.evaluateJavascript("window.dispatchEvent(new Event('jarvis-stop'))", null) }
+    TvScreen.onOk = { runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new Event('jarvis-ok'))", null) } }
+  }
+
+  // Tauri pauses the page when you leave the app: a conversation in the background goes on.
+  override fun onPause() {
+    super.onPause()
+    onScreen = false
+    if (BackgroundService.running) page?.onResume()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    onScreen = true
+  }
+
+  override fun onDestroy() {
+    BackgroundService.onStop = null
+    TvScreen.onOk = null
+    BackgroundService.set(this, false)
+    super.onDestroy()
+  }
+
+  companion object {
+    @Volatile var onScreen = false
+      private set
+  }
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    // Ultron is always dark: light status and navigation icons, whatever the phone's theme.
+    enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+    super.onCreate(savedInstanceState)
+    // Edge to edge, Android no longer makes room for the keyboard: lift Ultron above it.
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { view, insets ->
+      view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+      insets
+    }
+  }
+}
