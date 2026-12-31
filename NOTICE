@@ -31,9 +31,13 @@ under Creative Commons Attribution 4.0
 and used unmodified.
 
 Object recognition in the phone's camera uses MediaPipe Tasks Vision and the
-EfficientDet-Lite0 model (https://ai.google.dev/edge/mediapipe), by Google,
-under the Apache License 2.0. Both ship inside the app, unmodified
-(frontend/public/olho/objetos.tflite).
+EfficientDet-Lite0, Gesture Recognizer and Face Landmarker models (https://ai.google.dev/edge/mediapipe), by Google,
+under the Apache License 2.0. They ship inside the app, unmodified
+(frontend/public/olho).
+
+The room scan uses the ARCore SDK for Android by Google, under the ARCore
+Additional Terms of Service (https://developers.google.com/ar/develop/terms).
+It runs on Google Play Services for AR.
 
 J.A.R.V.I.S. (this repository)
 A modified version of Open Ultron, made in December 2026. It is a personal

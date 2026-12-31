@@ -102,3 +102,11 @@ Ficaram de fora deste repositório: a pasta `.github` (automações do projeto o
 - `frontend/src/lib/eyes.ts`
 - `frontend/src/lib/eyes.test.ts`
 - `frontend/src/lib/room.ts`
+- `frontend/public/olho/maos.task`
+- `frontend/public/olho/rosto.task`
+- `frontend/src/lib/body.ts`
+- `frontend/src/lib/body.test.ts`
+- `android/src-tauri/gen/android/app/src/main/java/com/ultron/phone/RoomMesh.kt`
+- `android/src-tauri/gen/android/app/src/main/java/com/ultron/phone/RoomScan.kt`
+- `android/src-tauri/gen/android/app/src/test/java/com/ultron/phone/RoomMeshTest.kt`
+- `frontend/src/lib/room.test.ts`

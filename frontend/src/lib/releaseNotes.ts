@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.33',
+    items: [
+      ['Câmera segue suas mãos', 'Desenha os dedos, conta quantos estão levantados e reconhece gestos como joinha e paz e amor.'],
+      ['E o seu rosto', 'Descreve o que vê: sorriso, olhos fechados, piscada e para onde você está virado. Tudo dentro do celular, sem dizer quem é.'],
+      ['Maquete em triângulos', 'Ande pelo cômodo e veja a malha crescer sobre as paredes e os móveis. O celular mede a profundidade e monta a maquete, com largura, fundo e altura.'],
+      ['Ferramentas ao lado', 'Objetos, Mãos, Rosto, Na TV e Maquete ficam à mão, e dá para ligar mais de um.'],
+    ],
+  },
+  {
     version: '1.0.32',
     items: [
       ['Controle da TV numa página só dele', 'Em Funções: setas, volume, canais, números, cores e atalhos de aplicativos. Um campo só para escrever.'],

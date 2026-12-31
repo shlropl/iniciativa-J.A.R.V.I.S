@@ -56,6 +56,15 @@
             </intent-filter>
         </activity>
 
+        <!-- The room, measured live (RoomScan.kt). Phones without Google's AR still install and run everything else. -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity
+            android:name=".RoomScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@style/Theme.ultron_phone" />
+
         <service android:name=".BackgroundService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="true" />
 
         <!-- Pilot: off until you switch it on in Android's Accessibility settings. Only Android can start it. -->

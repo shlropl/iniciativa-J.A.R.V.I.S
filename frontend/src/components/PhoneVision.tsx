@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Box, ScanSearch, Tv, X } from 'lucide-react';
+import { Box, Hand, ScanFace, ScanSearch, Tv, X } from 'lucide-react';
 import { errorText } from '../lib/brain';
+import { calmWords, faces, glide, hands, openFaces, openHands, paint, type Mark } from '../lib/body';
 import { look, openEyes, track, type Tracked } from '../lib/eyes';
-import { SHOTS } from '../lib/room';
+import { measureRoom, SHOTS, type Measured } from '../lib/room';
 import { ALLOW_CAMERA, isBlack, type Cam } from '../lib/phone';
 import { visionFrame } from './VisionMode';
 
 /**
  * The phone's camera screen: back, front, or both at once (one in a corner; tap it to
  * swap). A question sends that moment's picture, never a video, and nothing is saved.
- * "Identificar" finds objects inside the phone (eyes.ts). "Na TV" sends what you see to your own TV, nowhere else.
+ * Objects (eyes.ts), hands and faces (body.ts) are read inside the phone. "Na TV" sends what you see to your own TV, nowhere else.
  */
 type Side = 'back' | 'front';
+type Sense = 'things' | 'hands' | 'faces';
 const ASKS: [string, string][] = [
   ['O que é isso?', 'O que é isso?'],
+  ['Descrever', 'Descreva em detalhes o que a câmera mostra: o lugar, os objetos, e, se houver alguém, a expressão, os gestos e a roupa, sem dizer quem é.'],
   ['Traduzir', 'Traduza para português o texto que você vê e diga em que língua estava.'],
   ['Calorias', 'Estime as calorias desta comida, item por item, com o total.'],
   ['Minha planta', 'Olhe esta planta. Que praga, doença ou problema você vê, e como eu resolvo?'],
@@ -79,9 +82,9 @@ function snapshot(shots: [Side, HTMLVideoElement][]): string | null {
 
 const TURN = ['Fique no meio do cômodo e aponte para a parede do fundo.', ...Array.from({ length: SHOTS - 1 }, () => 'Gire um pouco para a direita, até quase sair do que já fotografou.')];
 
-type Props = { cam: Cam; onCam: (c: Cam) => void; onExit: () => void; onAsk: (q: string) => void; onTv: boolean; mirror: boolean; onMirror: (on: boolean) => void; onRoom: (shots: string[], signal: AbortSignal) => Promise<void> };
+type Props = { cam: Cam; onCam: (c: Cam) => void; onExit: () => void; onAsk: (q: string) => void; onTv: boolean; mirror: boolean; onMirror: (on: boolean) => void; onRoom: (shots: string[], signal: AbortSignal) => Promise<void>; onMeasured: (room: Measured) => void };
 
-export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror, onRoom }: Props) {
+export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror, onRoom, onMeasured }: Props) {
   const back = useRef<HTMLVideoElement>(null);
   const front = useRef<HTMLVideoElement>(null);
   const [big, setBig] = useState<Side>('back');
@@ -163,28 +166,64 @@ export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror,
   const main = cam === 'front' || (cam === 'both' && big === 'front') ? front : back;
   const flipped = main === front;
 
-  // What the camera sees, named and followed, about eight times a second.
-  const [finding, setFinding] = useState(false);
+  // What the camera sees, named and followed: objects, hands and faces, each when you ask for it.
+  const [on, setOn] = useState<Record<Sense, boolean>>({ things: false, hands: false, faces: false });
+  const finding = on.things || on.hands || on.faces;
   const [things, setThings] = useState<Tracked[]>([]);
   const thingsRef = useRef(things);
   thingsRef.current = things;
+  const marks = useRef<Mark[]>([]);
+  const ink = useRef<HTMLCanvasElement>(null);
+  const flip = (which: Sense) => (setNote(''), setOn({ ...on, [which]: !on[which] }));
   useEffect(() => {
     if (!finding || !shown) return;
     let dead = false;
     let ids = 0;
     setNote('Abrindo o reconhecimento');
     void (async () => {
-      const eyes = await openEyes();
+      // One after the other: they share the same engine.
+      const objects = on.things ? await openEyes() : null;
+      const hand = on.hands ? await openHands() : null;
+      const face = on.faces ? await openFaces() : null;
       if (!dead) setNote('');
+      const calm = calmWords();
       let list: Tracked[] = [];
+      let last = 0;
       while (!dead) {
         const v = main.current;
-        if (v && v.readyState >= 2 && v.videoWidth) setThings((list = track(list, look(eyes, v), Date.now(), () => ++ids)));
-        await wait(90);
+        if (v && v.readyState >= 2 && v.videoWidth) {
+          marks.current = calm([...(face ? faces(face, v) : []), ...(hand ? hands(hand, v) : [])], Date.now());
+          if (objects && Date.now() - last > 110) (last = Date.now()), setThings((list = track(list, look(objects, v), Date.now(), () => ++ids)));
+        }
+        await wait(30); // room for the screen between two looks
       }
-    })().catch((e) => !dead && (setNote(`O reconhecimento não abriu: ${errorText(e)}`), setFinding(false)));
-    return () => ((dead = true), setThings([]));
-  }, [finding, shown, main]);
+    })().catch((e) => !dead && (setNote(`O reconhecimento não abriu: ${errorText(e)}`), setOn({ things: false, hands: false, faces: false })));
+    return () => ((dead = true), (marks.current = []), setThings([]));
+  }, [on, finding, shown, main]);
+  // The hands and faces are drawn on every frame of the screen, gliding from one reading to the next.
+  const body = on.hands || on.faces;
+  useEffect(() => {
+    if (!body || !shown) return;
+    let now: Mark[] = [];
+    let frame = 0;
+    const draw = () => {
+      frame = requestAnimationFrame(draw);
+      const [c, v] = [ink.current, main.current];
+      if (!c || !v?.videoWidth) return;
+      const k = Math.min(devicePixelRatio, 2);
+      const [W, H] = [c.clientWidth, c.clientHeight];
+      if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) [c.width, c.height] = [Math.round(W * k), Math.round(H * k)];
+      const g = c.getContext('2d')!;
+      g.setTransform(k, 0, 0, k, 0, 0);
+      g.clearRect(0, 0, W, H);
+      now = glide(now, marks.current);
+      const s = Math.max(W / v.videoWidth, H / v.videoHeight); // object-fit: cover
+      const [w, h] = [v.videoWidth * s, v.videoHeight * s];
+      paint(g, now, (d) => [(W - w) / 2 + (flipped ? 1 - d.x : d.x) * w, (H - h) / 2 + d.y * h], 15, { left: 12, right: W - 88, top: 112, bottom: H - 176 });
+    };
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [body, shown, main, flipped]);
   const seat = (t: Tracked) => {
     const v = main.current!;
     const [W, H] = [v.clientWidth, v.clientHeight];
@@ -223,6 +262,7 @@ export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror,
             g.fillStyle = '#fff';
             g.fillText(t.name, t.x * w + 8, t.y * h + 21);
           }
+          paint(g, marks.current, (d) => [d.x * w, d.y * h], 20, { left: 8, right: w - 8, top: 8, bottom: h - 8 });
           await invoke('plugin:ultroncommand|tvframe', { png: c.toDataURL('image/jpeg', 0.6).slice(23) });
         }
         await wait(50);
@@ -245,6 +285,20 @@ export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror,
     } catch (e) {
       if (!mine.signal.aborted) setNote(errorText(e)), setBuilding(false);
     }
+  };
+  // The phone measures the room itself; the page lets go of the camera first. Six photos are for phones that cannot.
+  const scan = async () => {
+    setNote('');
+    setOn({ things: false, hands: false, faces: false });
+    setShown(false);
+    try {
+      const room = await measureRoom();
+      if (room === 'unable') setNote('Este celular não mede profundidade. Vamos por fotos.'), setShots([]);
+      else if (room) return onMeasured(room);
+    } catch (e) {
+      setNote(errorText(e));
+    }
+    setShown(true);
   };
   const shoot = () => {
     const one = main.current && snapshot([[flipped ? 'front' : 'back', main.current]]);
@@ -277,6 +331,7 @@ export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror,
           playsInline
         />
       ))}
+      {body && <canvas ref={ink} className="pv-ink" aria-hidden />}
       {finding ? (
         <div className="pv-things">{things.map((t) => (
           <button key={t.id} style={seat(t)} onClick={() => onAsk(`Fale sobre este objeto que a câmera mostra: ${t.name}.`)}><span>{t.name}</span></button>
@@ -290,6 +345,15 @@ export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror,
           ))}
         </div>
       </header>
+      {!shots && (
+        <div className="pv-tools" role="group" aria-label="Ferramentas da câmera">
+          <button aria-pressed={on.things} onClick={() => flip('things')}><ScanSearch size={22} aria-hidden />Objetos</button>
+          <button aria-pressed={on.hands} onClick={() => flip('hands')}><Hand size={22} aria-hidden />Mãos</button>
+          <button aria-pressed={on.faces} onClick={() => flip('faces')}><ScanFace size={22} aria-hidden />Rosto</button>
+          <button aria-pressed={mirror} onClick={() => (onTv ? onMirror(!mirror) : setNote('Abra o Jarvis na TV primeiro, em Funções, Controle da TV.'))}><Tv size={22} aria-hidden />Na TV</button>
+          <button onClick={() => void scan()}><Box size={22} aria-hidden />Maquete</button>
+        </div>
+      )}
       {note && <p className="pv-note" role="status">{note}</p>}
       {shots ? (
         <div className="pv-scan" role="group" aria-label="Escanear o ambiente">
@@ -301,9 +365,6 @@ export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror,
           {!shots.length && <small>As fotos vão para a sua IA montar a maquete. Nenhuma fica guardada.</small>}
         </div>
       ) : <div className="pv-asks">
-        <button aria-pressed={finding} onClick={() => (setNote(''), setFinding(!finding))}><ScanSearch size={18} aria-hidden /> Identificar</button>
-        <button aria-pressed={mirror} onClick={() => (onTv ? onMirror(!mirror) : setNote('Abra o Jarvis na TV primeiro, em Funções, Controle da TV.'))}><Tv size={18} aria-hidden /> {mirror ? 'Tirar da TV' : 'Na TV'}</button>
-        <button onClick={() => (setFinding(false), setNote(''), setShots([]))}><Box size={18} aria-hidden /> Escanear ambiente</button>
         {ASKS.map(([label, q]) => <button key={label} onClick={() => onAsk(q)}>{label}</button>)}
       </div>}
     </div>
@@ -333,6 +394,11 @@ export const CAM_CSS = `
 .pv-things{position:absolute;inset:0;z-index:1;overflow:hidden}.pv-things button{position:absolute;left:0;top:0;padding:0;border:2px solid #6fd0ff;border-radius:14px;background:none;transition:transform .12s linear,width .12s linear,height .12s linear;animation:jv-fade .2s;will-change:transform}
 .pv-things span{position:absolute;left:var(--nx);top:var(--ny);padding:4px 10px;border-radius:14px 0 14px 0;background:#0b2a8a;color:#fff;font:500 14px "Geist Variable",sans-serif;white-space:nowrap}
 .pv-scan{position:absolute;left:14px;right:14px;bottom:calc(max(env(safe-area-inset-bottom),20px) + 88px);z-index:3;display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:26px;background:rgba(4,8,26,.92);font-size:16px;line-height:1.4}.pv-scan p{margin:0}.pv-scan b{display:block;font-weight:600}.pv-scan small{color:var(--muted);font-size:13px}
+.pv-ink{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}
+.pv-tools{position:absolute;right:10px;top:46%;z-index:3;transform:translateY(-50%);display:flex;flex-direction:column;gap:4px;padding:5px;border-radius:26px;background:rgba(4,8,26,.78)}
+.pv-tools button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:60px;height:58px;padding:0;border:0;border-radius:21px;background:none;color:#fff;font:500 12px "Geist Variable",sans-serif;transition:background .2s}.pv-tools button[aria-pressed=true]{background:var(--acc)}
+.ph-seeing .ph-say{margin-right:90px!important}
+@media (orientation:landscape) and (max-height:520px){.pv-tools{flex-direction:row;top:calc(max(env(safe-area-inset-top),36px) + 28px)}.ph-seeing .ph-say{margin-right:14px!important}}
 /* the photo's buttons, not the last answer */
 .jv-phone:has(.pv-scan) .ph-say{display:none}
 .pv-scan div{display:flex;gap:8px}.pv-scan button{flex:1;height:50px;border:1px solid var(--edge);border-radius:25px;background:none;color:var(--text);font:600 16px "Geist Variable",sans-serif}.pv-scan .on{border:0;background:var(--acc);color:#fff}

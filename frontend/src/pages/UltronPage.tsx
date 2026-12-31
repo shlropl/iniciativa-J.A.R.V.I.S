@@ -23,7 +23,7 @@ import { UltronTour, VOICE } from '../components/UltronTour';
 import { TV_PAGE, type OnTv, type TvLook, type TvMusic, type TvWidgets } from '../lib/tvScreen';
 import { TvFeed } from '../components/PhonePages';
 import { PhoneBoard, fileOnTv, useBoard } from '../components/Lousa';
-import { roomCode, scanRoom } from '../lib/room';
+import { measuredCode, roomCode, scanRoom } from '../lib/room';
 import { TvRemote, point } from '../components/TvRemote';
 import { agentNote, newJob, work } from '../lib/agent';
 import { Atelie } from '../components/Atelie';
@@ -362,6 +362,14 @@ export function UltronPage() {
   const [page, setPage] = useState<Page>('home');
   const [project, setProject] = useState(''); // the one open in its little window
   const goPage = useCallback((to: Page) => (setProject(''), setPage(to)), []);
+  /** A scanned room becomes a project, open on its own page. */
+  const showRoom = (title: string, code: string) => {
+    const made: Creation = { id: `a${Date.now()}`, title, kind: 'html', code };
+    setStudio(keep(made));
+    setVision(false);
+    goPage('projects');
+    setProject(made.id);
+  };
   const [studio, setStudio] = useState<Creation[]>(readStudio);
   const [tvOn, setTvOn] = useState(false); // Modo TV, from the moment you ask
   const [tv, setTv] = useState(false); // the TV mirrors the phone: this screen lies down, big
@@ -2260,12 +2268,9 @@ export function UltronPage() {
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} onTv={onTv} mirror={tvCamera} onMirror={setTvCamera}
         onRoom={async (shots, signal) => {
           const room = await scanRoom(shots, phoneLink, signal);
-          const made: Creation = { id: `a${Date.now()}`, title: `Maquete: ${room.nome}`, kind: 'html', code: roomCode(room) };
-          setStudio(keep(made));
-          setVision(false);
-          goPage('projects');
-          setProject(made.id);
-        }} />}
+          showRoom(`Maquete: ${room.nome}`, roomCode(room));
+        }}
+        onMeasured={(room) => showRoom(`Maquete de ${new Date().toLocaleDateString('pt-BR')}`, measuredCode(room))} />}
       {vision && !onPhone() && (
         <VisionMode
           onExit={() => setVision(false)}

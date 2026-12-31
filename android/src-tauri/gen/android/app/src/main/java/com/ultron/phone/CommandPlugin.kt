@@ -237,6 +237,21 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** The room measured live: its triangles, {unable} when this phone cannot measure, or {} when you left. */
+    @Command
+    fun roomscan(invoke: Invoke) {
+        activity.runOnUiThread {
+            RoomScanActivity.open(activity) { how ->
+                when (how) {
+                    is Scanned.Room -> invoke.resolve(JSObject().apply { put("room", how.json) })
+                    is Scanned.Unable -> invoke.resolve(JSObject().apply { put("unable", true) })
+                    is Scanned.Left -> invoke.resolve(JSObject())
+                    is Scanned.Failed -> invoke.reject(how.why)
+                }
+            }
+        }
+    }
+
     /** The camera's picture now (JPEG in base64), "" when it closes. */
     @Command
     fun tvframe(invoke: Invoke) {

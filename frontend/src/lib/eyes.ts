@@ -3,6 +3,9 @@ import type { ObjectDetector } from '@mediapipe/tasks-vision';
 import loader from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url';
 import binary from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url';
 
+/** MediaPipe's own engine, from inside the app. */
+export const ENGINE = { wasmLoaderPath: loader, wasmBinaryPath: binary };
+
 export type Found = { name: string; score: number; x: number; y: number; w: number; h: number }; // parts of the picture, 0 to 1
 export type Tracked = Found & { id: number; seen: number };
 
@@ -17,7 +20,7 @@ const NAMES: Record<string, string> = {
 let ready: Promise<ObjectDetector> | null = null;
 export function openEyes(): Promise<ObjectDetector> {
   ready ??= import('@mediapipe/tasks-vision').then((m) =>
-    m.ObjectDetector.createFromOptions({ wasmLoaderPath: loader, wasmBinaryPath: binary }, { baseOptions: { modelAssetPath: '/olho/objetos.tflite', delegate: 'CPU' }, runningMode: 'VIDEO', scoreThreshold: 0.42, maxResults: 12 }),
+    m.ObjectDetector.createFromOptions(ENGINE, { baseOptions: { modelAssetPath: '/olho/objetos.tflite', delegate: 'CPU' }, runningMode: 'VIDEO', scoreThreshold: 0.42, maxResults: 12 }),
   );
   ready.catch(() => (ready = null)); // the next tap tries again
   return ready;

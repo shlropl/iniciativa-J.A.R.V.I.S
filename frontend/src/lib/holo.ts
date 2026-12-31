@@ -4,7 +4,7 @@
  */
 export const HOLO = String.raw`
 function Holo(title,build){
-  var segs=[],dots=[],tags=[],B='#59c8ff',P=Math.PI*2;
+  var segs=[],dots=[],tags=[],nets=[],B='#59c8ff',P=Math.PI*2;
   var at=function(c){return c||[0,0,0]};
   var h={
     line:function(p,color,w){for(var i=1;i<p.length;i++)segs.push([p[i-1],p[i],color||B,w||1]);return h},
@@ -13,6 +13,7 @@ function Holo(title,build){
     lathe:function(prof,c,color){c=at(c);for(var i=0;i<16;i++){var a=i/16*P;h.line(prof.map(function(p){return[c[0]+Math.cos(a)*p[0],c[1]+p[1],c[2]+Math.sin(a)*p[0]]}),color)}prof.forEach(function(p){if(p[0]>0)h.ring(p[0],[c[0],c[1]+p[1],c[2]],color)});return h},
     sphere:function(r,c,color){var p=[];for(var i=0;i<=12;i++){var a=(i/12-.5)*Math.PI;p.push([Math.max(0,Math.cos(a)*r),Math.sin(a)*r])}return h.lathe(p,c,color)},
     dots:function(p,color){p.forEach(function(q){dots.push([q,color||'#b9ebff'])});return h},
+    mesh:function(p,f,color){nets.push([p,f,color||B]);return h},
     label:function(text,p){tags.push([String(text),p]);return h}
   };
   build(h);
@@ -41,6 +42,11 @@ function Holo(title,build){
     var groups={};all.forEach(function(q){var z=(q[0][2]+q[1][2])/2,d=Math.max(0,Math.min(4,Math.round((z+1.2)*1.7))),k=q[2]+'|'+q[3]+'|'+d;(groups[k]=groups[k]||[]).push(q)});
     Object.keys(groups).forEach(function(k){var o=k.split('|'),d=+o[2];g.beginPath();groups[k].forEach(function(q){g.moveTo(q[0][0],q[0][1]);g.lineTo(q[1][0],q[1][1])});g.strokeStyle=o[0];g.globalAlpha=.05+d*.035;g.lineWidth=+o[1]*5;g.stroke();g.globalAlpha=.22+d*.19;g.lineWidth=+o[1]*1.1;g.stroke()});
     dots.forEach(function(q){var p=pr(q[0]);g.globalAlpha=Math.max(.2,Math.min(1,.6+p[2]*.4));g.fillStyle=q[1];g.beginPath();g.arc(p[0],p[1],1.8,0,P);g.fill()});
+    // Triangles, the far ones first. Those turned away are left out: you look into a room through its near walls.
+    nets.forEach(function(n){var q=[],p=n[0],f=n[1],bands=[[],[],[],[],[],[]],i;for(i=0;i<p.length;i+=3)q.push(pr([p[i],p[i+1],p[i+2]]));
+      for(i=0;i<f.length;i+=3){var a=q[f[i]],b=q[f[i+1]],e=q[f[i+2]];if((b[0]-a[0])*(e[1]-a[1])-(b[1]-a[1])*(e[0]-a[0])<0)bands[Math.max(0,Math.min(5,Math.floor(((a[2]+b[2]+e[2])/3+1.2)*2.5)))].push(a,b,e)}
+      g.lineJoin='round';bands.forEach(function(l,d){if(!l.length)return;g.beginPath();for(var i=0;i<l.length;i+=3){g.moveTo(l[i][0],l[i][1]);g.lineTo(l[i+1][0],l[i+1][1]);g.lineTo(l[i+2][0],l[i+2][1]);g.closePath()}
+        g.fillStyle=n[2];g.globalAlpha=.07+d*.02;g.fill();g.strokeStyle=n[2];g.lineWidth=1;g.globalAlpha=.3+d*.12;g.stroke()})});
     g.globalCompositeOperation='source-over';g.globalAlpha=1;g.font='500 14px system-ui,sans-serif';g.textBaseline='middle';
     var sides=[[],[]];tags.forEach(function(q){var p=pr(q[1]);sides[p[0]<cx?0:1].push([q[0],p])});
     sides.forEach(function(l,right){l.sort(function(a,b){return a[1][1]-b[1][1]});var y=0;l.forEach(function(q){y=Math.max(y+30,Math.min(H-40,q[1][1]-24));var w=g.measureText(q[0]).width+20,x=right?W-14-w:14,e=right?x:x+w;

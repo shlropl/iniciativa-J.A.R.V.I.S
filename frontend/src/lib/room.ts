@@ -1,4 +1,5 @@
-/** O escaneamento do ambiente: seis fotos em volta viram uma folha só, a IA diz o que há e onde, e o desenho é nosso. */
+/** A maquete do ambiente. O celular mede e devolve triângulos (RoomScan.kt); se ele não sabe medir, seis fotos em volta viram uma folha só, a IA diz o que há e onde, e o desenho é nosso. */
+import { invoke } from '@tauri-apps/api/core';
 import type { PhoneLink } from './phone';
 import { firstGood } from './studio';
 
@@ -48,6 +49,27 @@ export function roomCode(r: Room): string {
     if (named.has(t)) lines.push(`h.label(${text(t.nome)},[${n(t.x)},${n(floor + t.y + t.h)},${n(t.z)}]);`);
   }
   return `<!DOCTYPE html><html><body><script>Holo(${text(r.nome)}, h => {\n${lines.join('\n')}\n})</script></body></html>`;
+}
+
+/** Whole centimeters: the middle of the room at zero, the floor at y 0. */
+export type Measured = { size: [number, number, number]; points: number[]; faces: number[] };
+/** The room as the phone measured it, 'unable' when it cannot measure, null when you left. */
+export async function measureRoom(): Promise<Measured | 'unable' | null> {
+  const r = await invoke<{ room?: Measured; unable?: boolean }>('plugin:ultroncommand|roomscan');
+  return r.unable ? 'unable' : (r.room ?? null);
+}
+/** The measured triangles as a hologram, with how wide, deep and high the room is. */
+export function measuredCode({ size: [w, t, d], points, faces }: Measured): string {
+  const k = 1.9 / Math.max(w, t, d);
+  const n = (v: number) => Math.round(v * k * 1000) / 1000;
+  const floor = n(-t / 2);
+  const meters = (cm: number) => `${(cm / 100).toFixed(1).replace('.', ',')} m`;
+  return `<!DOCTYPE html><html><body><script>Holo('Ambiente', h => {
+h.mesh([${points.map((p, i) => n(i % 3 === 1 ? p - t / 2 : p))}],[${faces}],'#59c8ff');
+h.label('Largura ${meters(w)}',[0,${floor},${n(d / 2)}]);
+h.label('Fundo ${meters(d)}',[${n(w / 2)},${floor},0]);
+h.label('Altura ${meters(t)}',[${n(-w / 2)},0,${n(-d / 2)}]);
+})</script></body></html>`;
 }
 
 /** The photos side by side, numbered, as one picture. */
