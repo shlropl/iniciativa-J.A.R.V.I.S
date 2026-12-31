@@ -66,31 +66,52 @@ function why(service: string, e: unknown): string {
   return `${service} não respondeu (${m}).`;
 }
 
-/** Pede à primeira IA que conseguir. `progress` recebe quantas letras já vieram. */
-export async function create(wish: Wish, link: PhoneLink, signal: AbortSignal, progress: (letters: number) => void): Promise<Creation> {
-  const before = wish.from ? `\n\nChange this, keep everything else and answer with the whole new version:\n${wish.from.code}` : '';
-  const solid = wish.kind === 'html' && (wish.from ? /\bHolo\(/.test(wish.from.code) : SOLID.test(wish.ask) && !PAGE.test(wish.ask.replace(MAKE, '$1')));
-  const messages = [{ role: 'system', content: solid ? HOLO_RULES : RULES[wish.kind] + (wish.from ? '' : HOLOGRAM[wish.kind]) }, { role: 'user', content: wish.ask + before }];
-  const ways = routes(link, pcKeys(), messages, null, false, {}, true);
-  if (!ways.length) throw new Error('O Ateliê precisa de uma chave de IA. Coloque uma nas configurações.');
+/** Pede à primeira IA que conseguir, e fica com a primeira resposta que serve. `progress` recebe quantas letras já vieram. */
+export async function firstGood<T>(messages: { role: string; content: string }[], image: string | null, link: PhoneLink, signal: AbortSignal, room: number, pick: (reply: string) => T | null, bad: string, progress: (letters: number) => void = () => undefined): Promise<T> {
+  const ways = routes(link, pcKeys(), messages, image, false, {}, true);
+  if (!ways.length) throw new Error('Isso precisa de uma chave de IA. Coloque uma nas configurações.');
   const reasons = new Set<string>();
   for (const way of ways) {
     if (!('url' in way)) continue;
-    // A creation is far longer than a spoken answer.
     const limit = 'max_completion_tokens' in way.body ? 'max_completion_tokens' : 'max_tokens';
     let reply = '';
     try {
-      for await (const part of answer({ ...way, body: { ...way.body, [limit]: 16_000 } }, messages, null, signal)) progress((reply += part).length);
+      for await (const part of answer({ ...way, body: { ...way.body, [limit]: room } }, messages, image, signal)) progress((reply += part).length);
     } catch (e) {
       signal.throwIfAborted();
       reasons.add(why(way.name, e));
       continue;
     }
-    const code = extract(wish.kind, reply);
-    if (code) return { id: wish.from?.id ?? `a${Date.now()}`, title: wish.title, kind: wish.kind, code };
-    reasons.add(`${way.name}: a criação veio incompleta. Tente um pedido mais simples.`);
+    const got = pick(reply);
+    if (got !== null) return got;
+    reasons.add(`${way.name}: ${bad}`);
   }
   throw new Error([...reasons].join(' '));
+}
+
+export async function create(wish: Wish, link: PhoneLink, signal: AbortSignal, progress: (letters: number) => void): Promise<Creation> {
+  const before = wish.from ? `\n\nChange this, keep everything else and answer with the whole new version:\n${wish.from.code}` : '';
+  const solid = wish.kind === 'html' && (wish.from ? /\bHolo\(/.test(wish.from.code) : SOLID.test(wish.ask) && !PAGE.test(wish.ask.replace(MAKE, '$1')));
+  const messages = [{ role: 'system', content: solid ? HOLO_RULES : RULES[wish.kind] + (wish.from ? '' : HOLOGRAM[wish.kind]) }, { role: 'user', content: wish.ask + before }];
+  // A creation is far longer than a spoken answer.
+  const code = await firstGood(messages, null, link, signal, 16_000, (r) => extract(wish.kind, r), 'a criação veio incompleta. Tente um pedido mais simples.', progress);
+  return { id: wish.from?.id ?? `a${Date.now()}`, title: wish.title, kind: wish.kind, code };
+}
+
+const TALKS = 'ultron.phone.talks';
+export type Said = { me: boolean; text: string };
+const readTalks = (): Record<string, Said[]> => JSON.parse(localStorage.getItem(TALKS) || '{}') as Record<string, Said[]>;
+/** The conversation about one project. */
+export const readTalk = (id: string): Said[] => readTalks()[id] ?? [];
+export const keepTalk = (id: string, talk: Said[]): void => localStorage.setItem(TALKS, JSON.stringify({ ...readTalks(), [id]: talk.slice(-40) }));
+
+/** Answers about the project, or says how to change it: then `change` is what to do. */
+export async function talkAbout(c: Creation, talk: Said[], link: PhoneLink, signal: AbortSignal): Promise<{ text: string } | { change: string }> {
+  const system = `You are Jarvis, helping with one project of the user: "${c.title}" (${SORTS[sortOf(c)]}). Answer in Brazilian Portuguese, short and concrete, in plain text without markdown. Be honest about what the project does not have. When the user asks to change the project itself, answer only with MUDAR: and the complete instruction for the change, in Portuguese. The project:\n${c.code.slice(0, 24_000)}`;
+  const messages = [{ role: 'system', content: system }, ...talk.slice(-12).map((t) => ({ role: t.me ? 'user' : 'assistant', content: t.text }))];
+  const reply = await firstGood(messages, null, link, signal, 1_200, (r) => r.trim() || null, 'a resposta veio vazia.');
+  const change = reply.match(/^MUDAR:\s*([\s\S]+)/i)?.[1];
+  return change ? { change } : { text: reply };
 }
 
 export const readStudio = (): Creation[] => JSON.parse(localStorage.getItem(KEY) || '[]') as Creation[];
@@ -110,6 +131,8 @@ export const keep = (c: Creation): Creation[] => {
 export const drop = (id: string): Creation[] => {
   const { [id]: _, ...rest } = readThumbs();
   localStorage.setItem(THUMBS, JSON.stringify(rest));
+  const { [id]: __, ...talks } = readTalks();
+  localStorage.setItem(TALKS, JSON.stringify(talks));
   return write(readStudio().filter((c) => c.id !== id));
 };
 
@@ -123,18 +146,26 @@ export const sortOf = (c: Creation): Sort => (c.kind === 'html' && /\bHolo\(/.te
 /** The parts a hologram names with h.label('...'). */
 export const partsOf = (c: Creation): string[] => [...new Set([...c.code.matchAll(/\.label\(\s*(['"`])(.{1,40}?)\1/g)].map((m) => m[2]))];
 
-/** Runs a page in a small window over [box], and keeps a picture of it. */
-export async function peek(c: Creation, box: DOMRect): Promise<void> {
+/** Runs a page in a small window over [box], and keeps a picture of it. `move`: it runs already, only its place changes. */
+export async function peek(c: Creation, box: DOMRect, move = false): Promise<void> {
   const k = devicePixelRatio;
-  const { thumb } = await invoke<{ thumb: string }>('plugin:ultroncommand|peek', { id: c.id, html: locked(c.code), x: Math.round(box.x * k), y: Math.round(box.y * k), w: Math.round(box.width * k), h: Math.round(box.height * k) });
+  const { thumb } = await invoke<{ thumb: string }>('plugin:ultroncommand|peek', { id: c.id, move, html: move ? '' : pageOf(c), x: Math.round(box.x * k), y: Math.round(box.y * k), w: Math.round(box.width * k), h: Math.round(box.height * k) });
   if (thumb) localStorage.setItem(THUMBS, JSON.stringify({ ...readThumbs(), [c.id]: `data:image/jpeg;base64,${thumb}` }));
 }
 export const unpeek = (): Promise<unknown> => invoke('plugin:ultroncommand|peek', { html: '' });
 
 const LOCK = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
+// On the TV, the pointer's click arrives as a message.
+const TOUCH = "addEventListener('message',function(e){var p=e.data&&e.data.toca,n=p&&document.elementFromPoint(p[0]*innerWidth,p[1]*innerHeight);if(n){n.focus();n.click()}})";
 /** A página com a tranca: nada entra da internet e nada sai para ela. */
 export const locked = (html: string): string =>
-  `<!doctype html><meta http-equiv="Content-Security-Policy" content="${LOCK}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${/\bHolo\(/.test(html) ? `<script>${HOLO}</script>` : ''}${html.replace(/^\s*<!doctype[^>]*>/i, '')}`;
+  `<!doctype html><meta http-equiv="Content-Security-Policy" content="${LOCK}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>${/\bHolo\(/.test(html) ? HOLO : TOUCH}</script>${html.replace(/^\s*<!doctype[^>]*>/i, '')}`;
+
+const safe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+/** Any project as one locked page, for the TV. */
+export const pageOf = (c: Creation): string =>
+  c.kind === 'html' ? locked(c.code)
+    : locked(c.kind === 'svg' ? `<body style="margin:0;background:#020a14"><img alt="" src="${picture(c)}" style="width:100vw;height:100vh;object-fit:contain">` : `<body style="margin:0;padding:4vh;background:#020a14;color:#d9f1ff;font:2.4vh/1.5 monospace;white-space:pre-wrap">${safe(c.code)}`);
 
 export const run = (c: Creation): Promise<void> => invoke('plugin:ultroncommand|show', { id: c.id, title: c.title, html: locked(c.code) });
 

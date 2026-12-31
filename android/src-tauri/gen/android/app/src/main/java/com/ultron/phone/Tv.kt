@@ -342,13 +342,20 @@ class Tv(
             "prime" to App(setOf("prime video", "prime", "amazon prime"), listOf("3201910019365", "3201512006785")),
             "disney" to App(setOf("disney", "disney+", "disney plus"), listOf("3201901017640")),
             "spotify" to App(setOf("spotify"), listOf("3201606009684")),
+            "max" to App(setOf("max", "hbo", "hbo max"), listOf("3202301029760", "3201601007230")),
+            "apple tv" to App(setOf("apple tv", "apple"), listOf("3201807016597")),
+            "paramount" to App(setOf("paramount", "paramount+"), listOf("3201710014981")),
+            "internet" to App(setOf("internet", "navegador"), listOf("org.tizen.browser")),
             "globoplay" to App(setOf("globoplay", "globo play"), listOf("3201908019022")),
         )
-        private val KEYS = mapOf(
+        private val KEYS = (0..9).associate { "$it" to ("KEY_$it" to "$it") } + mapOf(
             "louder" to ("KEY_VOLUP" to "Aumentei a TV."), "quieter" to ("KEY_VOLDOWN" to "Abaixei a TV."), "mute" to ("KEY_MUTE" to "Pronto, mexi no mudo da TV."),
             "pause" to ("KEY_PAUSE" to "Pausei a TV."), "play" to ("KEY_PLAY" to "Continuando na TV."), "home" to ("KEY_HOME" to "Tela inicial da TV."), "back" to ("KEY_RETURN" to "Voltei na TV."),
             "up" to ("KEY_UP" to "Para cima na TV."), "down" to ("KEY_DOWN" to "Para baixo na TV."), "left" to ("KEY_LEFT" to "Para a esquerda na TV."), "right" to ("KEY_RIGHT" to "Para a direita na TV."),
             "ok" to ("KEY_ENTER" to "Apertei OK na TV."), "channelup" to ("KEY_CHUP" to "Próximo canal."), "channeldown" to ("KEY_CHDOWN" to "Canal anterior."), "source" to ("KEY_SOURCE" to "Abri as entradas da TV."),
+            "menu" to ("KEY_MENU" to "Abri o menu da TV."), "tools" to ("KEY_TOOLS" to "Abri as ferramentas da TV."), "info" to ("KEY_INFO" to "Mostrei as informações."), "guide" to ("KEY_GUIDE" to "Abri o guia de canais."), "exit" to ("KEY_EXIT" to "Saí na TV."),
+            "rewind" to ("KEY_REWIND" to "Voltando na TV."), "forward" to ("KEY_FF" to "Avançando na TV."), "stop" to ("KEY_STOP" to "Parei na TV."), "lastchannel" to ("KEY_PRECH" to "Canal de antes."), "channels" to ("KEY_CH_LIST" to "Abri a lista de canais."), "caption" to ("KEY_CAPTION" to "Mexi na legenda."),
+            "red" to ("KEY_RED" to "Vermelho."), "green" to ("KEY_GREEN" to "Verde."), "yellow" to ("KEY_YELLOW" to "Amarelo."), "blue" to ("KEY_CYAN" to "Azul."), "power" to ("KEY_POWER" to "Apertei o botão de ligar da TV."),
         )
 
         /** Every TV-like answer from every network the phone is in, all at the same time. */

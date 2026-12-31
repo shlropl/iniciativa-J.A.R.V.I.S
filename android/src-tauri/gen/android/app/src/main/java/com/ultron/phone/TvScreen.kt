@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Jarvis's screen for the TV's own browser: one page and what it shows now, at an address short enough to type with the
- * remote, and Jarvis's voice. Only the TV is answered, and all it can tell is whether its sound works, that OK was pressed, which music button, and where you left the widgets. No Android classes here, so tests can run it.
+ * remote, and Jarvis's voice. Only the TV is answered, and all it can tell is whether its sound works, that OK was pressed, which music button, where you left the widgets, and what you did on the board. No Android classes here, so tests can run it.
  */
 class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page: String, port: Int = 8080) : Closeable {
     private val server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(phone, port), 8) }
@@ -34,8 +34,9 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
     /** The page is in front, waiting for the phone's pointer. */
     @Volatile var here = false
         private set
-    /** Jarvis speaks on the TV: not when the phone is the main screen. */
-    @Volatile var speaks = true
+    private val files = HashMap<String, ByteArray>()
+    private var frame: ByteArray? = null
+    private var frames = 0
     private val waiting = ArrayDeque<Pair<Int, String>>()
     private var orders = 0
     private var turns = 0
@@ -71,6 +72,15 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
         ok
     }
 
+    /** A project's page, which the TV's page runs in a locked frame. */
+    fun file(id: String, html: String) = synchronized(lock) {
+        require(Regex("a\\d{1,16}").matches(id))
+        files[id] = html.toByteArray()
+    }
+
+    /** One picture of the phone's camera, for whoever is watching. Null: the camera closed. */
+    fun picture(jpeg: ByteArray?) = synchronized(lock) { frame = jpeg; frames++; lock.notifyAll() }
+
     /** A move of the pointer or a button pressed on the phone (JSON), for the page to do at once. */
     fun control(json: String) = synchronized(lock) {
         waiting.addLast(++orders to json)
@@ -102,9 +112,11 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
         if (lines.none { it.replace(" ", "").equals("host:$address", ignoreCase = true) }) return
         val path = Regex("GET (\\S+) HTTP/1\\.[01]").matchEntire(line)?.groupValues?.get(1) ?: return
         val now = Regex("/s\\?v=(\\d{1,9})&som=([01])").matchEntire(path)?.groupValues
-        val media = Regex("/m\\?a=(previous|next|toggle|here|stop)").matchEntire(path)?.groupValues?.get(1)
+        val media = Regex("/m\\?a=(previous|next|toggle|here|stop|board|close)").matchEntire(path)?.groupValues?.get(1)
         val layout = Regex("/w\\?l=((?:[a-z]{3}:\\d{1,3},\\d{1,3};){1,8})").matchEntire(path)?.groupValues?.get(1)
         val order = Regex("/c\\?n=(-[12]|\\d{1,9})").matchEntire(path)?.groupValues?.get(1)?.toInt()
+        val project = Regex("/h\\?n=(a\\d{1,16})").matchEntire(path)?.groupValues?.get(1)
+        val board = Regex("/l\\?d=([\\w%.~!*'()-]{2,12000})").matchEntire(path)?.groupValues?.get(1)
         val file = Regex("/f\\?n=(\\d{1,9})").matchEntire(path)?.groupValues?.get(1)?.toInt()
         val end = Regex("/fim\\?n=(\\d{1,9})&ok=([01])").matchEntire(path)?.groupValues
         when {
@@ -136,6 +148,18 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
                 onLayout?.invoke(layout)
                 send(s, "text/plain", ByteArray(0))
             }
+            board != null -> {
+                if (lines.none { it.replace(" ", "").equals("x-jarvis:1", ignoreCase = true) }) return
+                // Read and written again here, so only plain data goes on to Jarvis.
+                val op = try { org.json.JSONObject(java.net.URLDecoder.decode(board, "UTF-8")).toString() } catch (_: org.json.JSONException) { return } catch (_: IllegalArgumentException) { return }
+                onBoard?.invoke(op)
+                send(s, "text/plain", ByteArray(0))
+            }
+            project != null -> {
+                val html = synchronized(lock) { files[project] } ?: return s.getOutputStream().write(NOTHING)
+                send(s, "text/html; charset=utf-8", html, "Content-Security-Policy: sandbox allow-scripts\r\n")
+            }
+            path.startsWith("/v?") -> film(s)
             order != null -> {
                 here = order != -2 // it says so when another app covers it
                 val answer = synchronized(lock) {
@@ -152,13 +176,27 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
                 synchronized(lock) { if (end[1].toInt() == saying) { said = end[2] == "1"; lock.notifyAll() } }
                 send(s, "text/plain", ByteArray(0))
             }
-            else -> s.getOutputStream().write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            else -> s.getOutputStream().write(NOTHING)
         }
     }
 
-    private fun send(s: Socket, type: String, body: ByteArray) {
+    /** The camera as a row of pictures (MJPEG), always the newest: a slow Wi-Fi skips some instead of falling behind. */
+    private fun film(s: Socket) {
+        val out = s.getOutputStream()
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=q\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
+        var seen = 0
+        while (!server.isClosed) {
+            val now = synchronized(lock) { wait(10_000) { frames != seen }; seen = frames; frame } ?: return
+            out.write("--q\r\nContent-Type: image/jpeg\r\nContent-Length: ${now.size}\r\n\r\n".toByteArray())
+            out.write(now)
+            out.write("\r\n".toByteArray())
+            out.flush()
+        }
+    }
+
+    private fun send(s: Socket, type: String, body: ByteArray, more: String = "") {
         s.getOutputStream().apply {
-            write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n".toByteArray())
+            write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n${more}Connection: close\r\n\r\n".toByteArray())
             write(body)
             flush()
         }
@@ -175,6 +213,10 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
         @Volatile var up: TvScreen? = null
         /** OK on the TV's remote: MainActivity tells the page. */
         @Volatile var onOk: (() -> Unit)? = null
+
+        /** What you did on the board, as JSON. */
+        @Volatile var onBoard: ((String) -> Unit)? = null
+        private val NOTHING = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()
 
         /** Where you left the widgets: "mus:69,9;" and so on, in percent. */
         @Volatile var onLayout: ((String) -> Unit)? = null

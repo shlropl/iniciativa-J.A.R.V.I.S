@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { X } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { Box, ScanSearch, Tv, X } from 'lucide-react';
+import { errorText } from '../lib/brain';
+import { look, openEyes, track, type Tracked } from '../lib/eyes';
+import { SHOTS } from '../lib/room';
 import { ALLOW_CAMERA, isBlack, type Cam } from '../lib/phone';
 import { visionFrame } from './VisionMode';
 
 /**
  * The phone's camera screen: back, front, or both at once (one in a corner; tap it to
  * swap). A question sends that moment's picture, never a video, and nothing is saved.
- * ponytail: no hand gestures here (the tracker is a big download); you tap or talk instead.
+ * "Identificar" finds objects inside the phone (eyes.ts). "Na TV" sends what you see to your own TV, nowhere else.
  */
 type Side = 'back' | 'front';
 const ASKS: [string, string][] = [
-  ['What is this?', 'What is this?'],
-  ['Translate', 'Translate the text you see into my language, and say which language it was.'],
-  ['Calories', 'Estimate the calories in this food, item by item, with a total.'],
-  ['Fix my plant', 'Look at this plant. Which pest, disease or problem do you see, and how do I fix it?'],
+  ['O que é isso?', 'O que é isso?'],
+  ['Traduzir', 'Traduza para português o texto que você vê e diga em que língua estava.'],
+  ['Calorias', 'Estime as calorias desta comida, item por item, com o total.'],
+  ['Minha planta', 'Olhe esta planta. Que praga, doença ou problema você vê, e como eu resolvo?'],
 ];
-const BOTH_FAILED = 'This phone can’t run both cameras at once, so I’m using the back one.';
+const BOTH_FAILED = 'Este celular não abre as duas câmeras juntas. Fiquei com a de trás.';
 
 const halt = (s: MediaStream) => s.getTracks().forEach((t) => t.stop());
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -66,14 +70,18 @@ function snapshot(shots: [Side, HTMLVideoElement][]): string | null {
       g.fillStyle = '#000';
       g.fillRect(x, 0, 200, 40);
       g.fillStyle = '#fff';
-      g.fillText(side === 'back' ? 'Back camera' : 'Front camera', x + 10, 29);
+      g.fillText(side === 'back' ? 'Câmera de trás' : 'Câmera da frente', x + 10, 29);
     }
     x += w[i];
   });
   return c.toDataURL('image/jpeg', 0.8);
 }
 
-export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c: Cam) => void; onExit: () => void; onAsk: (q: string) => void }) {
+const TURN = ['Fique no meio do cômodo e aponte para a parede do fundo.', ...Array.from({ length: SHOTS - 1 }, () => 'Gire um pouco para a direita, até quase sair do que já fotografou.')];
+
+type Props = { cam: Cam; onCam: (c: Cam) => void; onExit: () => void; onAsk: (q: string) => void; onTv: boolean; mirror: boolean; onMirror: (on: boolean) => void; onRoom: (shots: string[], signal: AbortSignal) => Promise<void> };
+
+export function PhoneVision({ cam, onCam, onExit, onAsk, onTv, mirror, onMirror, onRoom }: Props) {
   const back = useRef<HTMLVideoElement>(null);
   const front = useRef<HTMLVideoElement>(null);
   const [big, setBig] = useState<Side>('back');
@@ -123,10 +131,10 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
         const name = (e as Error).name;
         setNote(
           name === 'NotAllowedError'
-            ? `Ultron needs the camera. ${ALLOW_CAMERA()}`
+            ? `O Jarvis precisa da câmera. ${ALLOW_CAMERA()}`
             : name === 'OverconstrainedError' || name === 'NotFoundError'
-              ? `This phone has no ${cam === 'front' ? 'front' : 'back'} camera.`
-              : 'The camera didn’t start. Close other camera apps and try again.',
+              ? `Este celular não tem a câmera ${cam === 'front' ? 'da frente' : 'de trás'}.`
+              : 'A câmera não abriu. Feche outros apps que usam a câmera e tente de novo.',
         );
       }
     })();
@@ -152,6 +160,102 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
     };
   }, [cam]);
 
+  const main = cam === 'front' || (cam === 'both' && big === 'front') ? front : back;
+  const flipped = main === front;
+
+  // What the camera sees, named and followed, about eight times a second.
+  const [finding, setFinding] = useState(false);
+  const [things, setThings] = useState<Tracked[]>([]);
+  const thingsRef = useRef(things);
+  thingsRef.current = things;
+  useEffect(() => {
+    if (!finding || !shown) return;
+    let dead = false;
+    let ids = 0;
+    setNote('Abrindo o reconhecimento');
+    void (async () => {
+      const eyes = await openEyes();
+      if (!dead) setNote('');
+      let list: Tracked[] = [];
+      while (!dead) {
+        const v = main.current;
+        if (v && v.readyState >= 2 && v.videoWidth) setThings((list = track(list, look(eyes, v), Date.now(), () => ++ids)));
+        await wait(90);
+      }
+    })().catch((e) => !dead && (setNote(`O reconhecimento não abriu: ${errorText(e)}`), setFinding(false)));
+    return () => ((dead = true), setThings([]));
+  }, [finding, shown, main]);
+  const seat = (t: Tracked) => {
+    const v = main.current!;
+    const [W, H] = [v.clientWidth, v.clientHeight];
+    const k = Math.max(W / v.videoWidth, H / v.videoHeight); // object-fit: cover
+    const [w, h] = [t.w * v.videoWidth * k, t.h * v.videoHeight * k];
+    const x = (W - v.videoWidth * k) / 2 + t.x * v.videoWidth * k;
+    const y = (H - v.videoHeight * k) / 2 + t.y * v.videoHeight * k;
+    const left = flipped ? W - x - w : x;
+    // The name stays on the screen, below the buttons at the top.
+    return { width: w, height: h, transform: `translate3d(${left}px,${y}px,0)`, '--nx': `${Math.max(-2, 14 - left)}px`, '--ny': `${Math.max(-2, 112 - y)}px` } as React.CSSProperties;
+  };
+
+  // The camera on the TV: the newest picture each time, with the names drawn in.
+  const mirrorRef = useRef(onMirror);
+  mirrorRef.current = onMirror;
+  useEffect(() => {
+    if (!mirror || !shown) return;
+    let dead = false;
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d')!;
+    void (async () => {
+      while (!dead) {
+        const v = main.current;
+        if (v?.videoWidth) {
+          const k = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+          const [w, h] = [Math.round(v.videoWidth * k), Math.round(v.videoHeight * k)];
+          if (c.width !== w || c.height !== h) [c.width, c.height] = [w, h];
+          g.drawImage(v, 0, 0, w, h);
+          g.font = '600 20px sans-serif';
+          for (const t of thingsRef.current) {
+            g.strokeStyle = '#59c8ff';
+            g.lineWidth = 3;
+            g.strokeRect(t.x * w, t.y * h, t.w * w, t.h * h);
+            g.fillStyle = '#0b2a8a';
+            g.fillRect(t.x * w, t.y * h, g.measureText(t.name).width + 16, 28);
+            g.fillStyle = '#fff';
+            g.fillText(t.name, t.x * w + 8, t.y * h + 21);
+          }
+          await invoke('plugin:ultroncommand|tvframe', { png: c.toDataURL('image/jpeg', 0.6).slice(23) });
+        }
+        await wait(50);
+      }
+    })().catch((e) => !dead && (setNote(errorText(e)), mirrorRef.current(false)));
+    return () => ((dead = true), void invoke('plugin:ultroncommand|tvframe', { png: '' }));
+  }, [mirror, shown, main]);
+  useEffect(() => () => mirrorRef.current(false), []);
+
+  // The room scan: one photo at a time, then the model.
+  const [shots, setShots] = useState<string[] | null>(null);
+  const [building, setBuilding] = useState(false);
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []);
+  const build = async (all: string[]) => {
+    const mine = (stop.current = new AbortController());
+    setBuilding(true), setNote('');
+    try {
+      await onRoom(all, mine.signal);
+    } catch (e) {
+      if (!mine.signal.aborted) setNote(errorText(e)), setBuilding(false);
+    }
+  };
+  const shoot = () => {
+    const one = main.current && snapshot([[flipped ? 'front' : 'back', main.current]]);
+    if (!one || !shots) return setNote('A câmera ainda está abrindo.');
+    navigator.vibrate?.(20);
+    const all = [...shots, one];
+    setShots(all);
+    if (all.length === SHOTS) void build(all);
+  };
+  const cancel = () => (stop.current?.abort(), setBuilding(false), setShots(null), setNote(''));
+
   const pick = (c: Cam) => {
     setNote('');
     setBig('back');
@@ -160,7 +264,7 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
   const cls = (s: Side) => `pv-cam pv-${s} ${cam === 'both' ? (big === s ? '' : 'pv-small') : cam === s ? '' : 'pv-off'}`;
 
   return (
-    <div className="pv" role="region" aria-label="Camera">
+    <div className="pv" role="region" aria-label="Câmera">
       <style>{CAM_CSS}</style>
       {(['back', 'front'] as const).map((s) => (
         <video
@@ -168,24 +272,40 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
           ref={s === 'back' ? back : front}
           className={cls(s)}
           onClick={() => cam === 'both' && big !== s && setBig(s)}
-          aria-label={`${s} camera`}
+          aria-label={s === 'back' ? 'Câmera de trás' : 'Câmera da frente'}
           muted
           playsInline
         />
       ))}
-      <div className="pv-frame" aria-hidden><i /><i /><i /><i /></div>
+      {finding ? (
+        <div className="pv-things">{things.map((t) => (
+          <button key={t.id} style={seat(t)} onClick={() => onAsk(`Fale sobre este objeto que a câmera mostra: ${t.name}.`)}><span>{t.name}</span></button>
+        ))}</div>
+      ) : !shots && <div className="pv-frame" aria-hidden><i /><i /><i /><i /></div>}
       <header className="pv-top">
-        <button className="ph-ico" onClick={onExit} aria-label="Close the camera"><X size={24} /></button>
-        <div className="ph-tabs" role="group" aria-label="Which camera">
+        <button className="ph-ico" onClick={onExit} aria-label="Fechar a câmera"><X size={24} /></button>
+        <div className="ph-tabs" role="group" aria-label="Qual câmera">
           {(['back', 'front', 'both'] as const).map((c) => (
-            <button key={c} aria-pressed={cam === c} onClick={() => pick(c)}>{{ back: 'Back', front: 'Front', both: 'Both' }[c]}</button>
+            <button key={c} aria-pressed={cam === c} onClick={() => pick(c)}>{{ back: 'Trás', front: 'Frente', both: 'As duas' }[c]}</button>
           ))}
         </div>
       </header>
       {note && <p className="pv-note" role="status">{note}</p>}
-      <div className="pv-asks">
+      {shots ? (
+        <div className="pv-scan" role="group" aria-label="Escanear o ambiente">
+          <p role="status">{building ? 'Montando a maquete. Pode levar um minuto.' : shots.length < SHOTS ? <><b>Foto {shots.length + 1} de {SHOTS}</b> {TURN[shots.length]}</> : 'As seis fotos estão prontas.'}</p>
+          <div>
+            <button onClick={cancel}>Cancelar</button>
+            {!building && (shots.length < SHOTS ? <button className="on" onClick={shoot}>Fotografar</button> : <button className="on" onClick={() => void build(shots)}>Tentar de novo</button>)}
+          </div>
+          {!shots.length && <small>As fotos vão para a sua IA montar a maquete. Nenhuma fica guardada.</small>}
+        </div>
+      ) : <div className="pv-asks">
+        <button aria-pressed={finding} onClick={() => (setNote(''), setFinding(!finding))}><ScanSearch size={18} aria-hidden /> Identificar</button>
+        <button aria-pressed={mirror} onClick={() => (onTv ? onMirror(!mirror) : setNote('Abra o Jarvis na TV primeiro, em Funções, Controle da TV.'))}><Tv size={18} aria-hidden /> {mirror ? 'Tirar da TV' : 'Na TV'}</button>
+        <button onClick={() => (setFinding(false), setNote(''), setShots([]))}><Box size={18} aria-hidden /> Escanear ambiente</button>
         {ASKS.map(([label, q]) => <button key={label} onClick={() => onAsk(q)}>{label}</button>)}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -193,15 +313,15 @@ export function PhoneVision({ cam, onCam, onExit, onAsk }: { cam: Cam; onCam: (c
 export const CAM_CSS = `
 .pv{position:absolute;inset:0;z-index:0;overflow:hidden;background:#000}
 .pv::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(rgba(0,0,0,.55),transparent 18%,transparent 68%,rgba(0,0,0,.7))}
-.pv-cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#120606}
+.pv-cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#04060f}
 .pv-front{transform:scaleX(-1)}
 .pv-off{display:none}
 .pv-small{inset:calc(max(env(safe-area-inset-top),36px) + 72px) 16px auto auto;z-index:2;width:31vw;max-width:170px;height:auto;aspect-ratio:3/4;border-radius:24px;box-shadow:0 0 0 1.5px rgba(255,255,255,.55),0 10px 30px rgba(0,0,0,.5)}
 .pv-top{position:absolute;inset:max(env(safe-area-inset-top),36px) 0 auto;z-index:3;display:flex;align-items:center;justify-content:center;padding:4px 12px}
-.pv-top>.ph-ico{position:absolute;left:12px;background:rgba(14,4,4,.6)}
-.pv-top .ph-tabs{background:rgba(14,4,4,.66)}
-.pv-top .ph-tabs button{color:#fff}.pv-top .ph-tabs button[aria-pressed=true]{color:#1a0505}
-.pv-note{position:absolute;top:calc(max(env(safe-area-inset-top),36px) + 72px);left:16px;z-index:3;max-width:min(300px,calc(100% - 32px));margin:0;padding:12px 16px;border-radius:18px;background:rgba(14,4,4,.82);font-size:15px;line-height:1.4}
+.pv-top>.ph-ico{position:absolute;left:12px;background:rgba(4,8,26,.6)}
+.pv-top .ph-tabs{background:rgba(4,8,26,.66)}
+.pv-top .ph-tabs button{color:#fff}.pv-top .ph-tabs button[aria-pressed=true]{color:#05051a}
+.pv-note{position:absolute;top:calc(max(env(safe-area-inset-top),36px) + 72px);left:16px;z-index:3;max-width:min(300px,calc(100% - 32px));margin:0;padding:12px 16px;border-radius:18px;background:rgba(4,8,26,.82);font-size:15px;line-height:1.4}
 .pv-frame{position:absolute;inset:27% 13% 33%;z-index:1;pointer-events:none;transition:inset .5s cubic-bezier(.2,.9,.25,1.15)}
 .pv-frame i{position:absolute;width:30px;height:30px;border:solid rgba(255,255,255,.85);border-width:3px 0 0 3px;border-radius:14px 0 0 0}
 .pv-frame i:nth-child(2){right:0;transform:rotate(90deg)}.pv-frame i:nth-child(3){right:0;bottom:0;transform:rotate(180deg)}.pv-frame i:nth-child(4){bottom:0;transform:rotate(-90deg)}
@@ -209,6 +329,12 @@ export const CAM_CSS = `
 .jv-thinking .pv-frame::after{content:"";position:absolute;inset:0 4px;border-top:2px solid var(--acc);background:linear-gradient(color-mix(in srgb,var(--acc) 32%,transparent),transparent 40%);animation:pv-scan 1.5s ease-in-out infinite alternate}
 @keyframes pv-scan{from{transform:translateY(0)}to{transform:translateY(96%)}}
 .pv-asks{position:absolute;left:0;right:0;bottom:calc(max(env(safe-area-inset-bottom),20px) + 88px);z-index:3;display:flex;gap:8px;overflow-x:auto;padding:0 14px;scrollbar-width:none}
-.pv-asks button{background:rgba(14,4,4,.72)}
+.pv-asks button{background:rgba(4,8,26,.78)}.pv-asks button[aria-pressed=true]{background:var(--acc);color:#fff}
+.pv-things{position:absolute;inset:0;z-index:1;overflow:hidden}.pv-things button{position:absolute;left:0;top:0;padding:0;border:2px solid #6fd0ff;border-radius:14px;background:none;transition:transform .12s linear,width .12s linear,height .12s linear;animation:jv-fade .2s;will-change:transform}
+.pv-things span{position:absolute;left:var(--nx);top:var(--ny);padding:4px 10px;border-radius:14px 0 14px 0;background:#0b2a8a;color:#fff;font:500 14px "Geist Variable",sans-serif;white-space:nowrap}
+.pv-scan{position:absolute;left:14px;right:14px;bottom:calc(max(env(safe-area-inset-bottom),20px) + 88px);z-index:3;display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:26px;background:rgba(4,8,26,.92);font-size:16px;line-height:1.4}.pv-scan p{margin:0}.pv-scan b{display:block;font-weight:600}.pv-scan small{color:var(--muted);font-size:13px}
+/* the photo's buttons, not the last answer */
+.jv-phone:has(.pv-scan) .ph-say{display:none}
+.pv-scan div{display:flex;gap:8px}.pv-scan button{flex:1;height:50px;border:1px solid var(--edge);border-radius:25px;background:none;color:var(--text);font:600 16px "Geist Variable",sans-serif}.pv-scan .on{border:0;background:var(--acc);color:#fff}
 @media (prefers-reduced-motion:reduce){.pv *,.pv *::after{animation:none!important;transition:none!important}}
 `;

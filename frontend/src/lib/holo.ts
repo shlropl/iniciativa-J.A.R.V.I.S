@@ -26,6 +26,8 @@ function Holo(title,build){
     if(k.length===2){var a=fingers[k[0]],b=fingers[k[1]],n=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoom=Math.max(.4,Math.min(4,zoom*n/gap));gap=n}};
   c.onpointerup=c.onpointercancel=function(e){delete fingers[e.pointerId];gap=0};
   c.onwheel=function(e){zoom=Math.max(.4,Math.min(4,zoom*(e.deltaY>0?.92:1.08)))};
+  // The other screen turns this one: the finger's way in pixels, and the zoom.
+  addEventListener('message',function(e){var m=e.data&&e.data.gira;if(!m)return;touched=Date.now();ry+=m[0]*.009;rx=Math.max(-1.4,Math.min(1.4,rx+m[1]*.009));zoom=Math.max(.4,Math.min(4,zoom*m[2]))});
   function draw(){
     var s=Math.min(devicePixelRatio||1,2),W=innerWidth,H=innerHeight;if(c.width!==Math.round(W*s)||c.height!==Math.round(H*s)){c.width=Math.round(W*s);c.height=Math.round(H*s)}
     g.setTransform(s,0,0,s,0,0);g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#020a14';g.fillRect(0,0,W,H);

@@ -98,6 +98,7 @@ class ShowArgs {
 class PeekArgs {
     var id: String = ""
     var html: String = ""
+    var move: Boolean = false // the page is there already: only its place changes
     var x: Int = 0
     var y: Int = 0
     var w: Int = 0
@@ -214,9 +215,33 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     /** What the TV's page shows now. */
     @Command
     fun tvshow(invoke: Invoke) {
-        val now = JSONObject(invoke.parseArgs(TvShowArgs::class.java).state)
-        tvScreen?.speaks = now.optBoolean("main", true)
-        tvScreen?.show(now.toString())
+        tvScreen?.show(JSONObject(invoke.parseArgs(TvShowArgs::class.java).state).toString())
+        invoke.resolve()
+    }
+
+    private val air by lazy { Air(activity) { x, y -> tvScreen?.control("{\"m\":[$x,$y]}") } }
+
+    /** Aim the phone at the TV to move the pointer. ok=false: this phone has no gyroscope. */
+    @Command
+    fun tvaim(invoke: Invoke) {
+        val on = invoke.parseArgs(BackgroundArgs::class.java).on
+        if (!on) air.stop()
+        invoke.resolve(JSObject().apply { put("ok", !on || air.start()) })
+    }
+
+    /** A project for the TV to run, or with an id and no page, nothing. */
+    @Command
+    fun tvfile(invoke: Invoke) {
+        val a = invoke.parseArgs(ShowArgs::class.java)
+        tvScreen?.file(a.id, a.html)
+        invoke.resolve()
+    }
+
+    /** The camera's picture now (JPEG in base64), "" when it closes. */
+    @Command
+    fun tvframe(invoke: Invoke) {
+        val jpeg = invoke.parseArgs(GalleryArgs::class.java).png
+        tvScreen?.picture(if (jpeg.isEmpty()) null else Base64.decode(jpeg, Base64.DEFAULT))
         invoke.resolve()
     }
 
@@ -241,6 +266,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        air.stop()
         tvScreen?.close()
         super.onDestroy()
     }

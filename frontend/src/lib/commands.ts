@@ -3,6 +3,7 @@
  * Each pattern must cover the whole sentence; anything longer goes to the AI or to Pilot.
  * Adapted from Vikas Kashyap's Ultron phone app (mobile/src/phone/commands.ts). CommandPlugin.kt does them.
  */
+import type { TvLook } from './tvScreen';
 import { invoke } from '@tauri-apps/api/core';
 import { brief } from './brief';
 
@@ -138,8 +139,10 @@ export function lieCommand(said: string): boolean | null {
   if (/^(?:(?:sair?|saia|fecha|desliga) d?o modo deitado|(?:coloca |põe )?(?:no )?modo em pé|(?:levanta|desvira) a tela|fica em pé)$/iu.test(s)) return false;
   return /^(?:(?:abre|liga|entra|coloca|põe|ativa) )?(?:o |no |em )?modo deitado$|^(?:deita|vira) a tela$|^fica deitado$/iu.test(s) || null;
 }
-export type Page = 'home' | 'projects' | 'news' | 'tools';
+export type Page = 'home' | 'projects' | 'news' | 'tools' | 'remote' | 'board';
 const PAGE_WORDS: [Page, RegExp][] = [
+  ['remote', /^(?:(?:abr[ae]|mostr[ae]) )?(?:o )?controle(?: remoto)?(?: da (?:tv|tevê|televisão))?$/iu],
+  ['board', /^(?:abr[ae]|mostr[ae]) (?:a |o )?(?:lousa|quadro branco)$/iu],
   ['home', /^(?:(?:volt[ae]|vai) (?:para |pra )(?:a )?)?(?:tela|interface) (?:inicial|limpa|principal)$|^fech[ae] (?:o painel|as notícias|os projetos|as funções)$/iu],
   ['projects', /^(?:(?:abr[ae]|mostr[ae]) )(?:(?:o|os|as|meus|minhas|os meus|as minhas) )?(?:projetos|criações|ilustrações|hologramas|maquetes|ateliê)$/iu],
   ['news', /^(?:(?:abr[ae]|mostr[ae]) )(?:o |a )?(?:(?:feed|página|tela) de notícias|minhas notícias)$/iu],
@@ -150,11 +153,12 @@ export function pageCommand(said: string): Page | null {
   const s = said.trim().replace(FILLER, '').replace(/[.!]+$/, '');
   return PAGE_WORDS.find(([, r]) => r.test(s))?.[0] ?? null;
 }
-/** With Jarvis on the TV: "toca Djavan na TV", "pausa a música", "a TV é a principal". Null quando é outra coisa. */
-export function tvPageCommand(said: string, playing: boolean): { play: string } | { act: string } | { main: boolean } | null {
+/** With Jarvis on the TV: "toca Djavan na TV", "pausa a música", "modo limpo na TV", "tira o projeto da TV". Null quando é outra coisa. */
+export function tvPageCommand(said: string, playing: boolean): { play: string } | { act: string } | { look: TvLook } | null {
   const s = said.trim().replace(FILLER, '').replace(/[.!]+$/, '');
-  const main = s.match(/^(?:(?:deixa|coloca|põe|bota) )?(?:a |o )?(tv|tevê|televisão|celular) (?:(?:é|como|de) )?(?:a |o )?(?:tela )?principal$/iu);
-  if (main) return { main: main[1].toLowerCase() !== 'celular' };
+  const look = s.match(new RegExp(`^(?:(?:coloca|põe|bota|abre|mostra|liga|volta(?: para)?|volta pr[ao]) )?(?:a |o |os )?(?:modo |tela )?(limp[ao]|lousa|widgets|painel)( ${NA_TV})?$`, 'iu'));
+  if (look && (look[2] || /^\S*\s?(?:a |o )?(?:modo|tela) /iu.test(s))) return { look: /^limp/i.test(look[1]) ? 'limpa' : /^lousa/i.test(look[1]) ? 'lousa' : 'painel' };
+  if (new RegExp(`^(?:tira|tire|fecha|feche) (?:o projeto|o holograma|o desenho|a câmera|isso) ${NA_TV}$`, 'iu').test(s)) return { act: 'close' };
   if (playing) {
     const acts: [string, RegExp][] = [
       ['pause', /^paus[ae](?: (?:a |o )?(?:música|vídeo|som))?$/iu],
@@ -255,3 +259,9 @@ export const runCommand = (c: Command): Promise<string | null> =>
   c.action === 'brief' ? brief(c.text ?? '') :
   c.action === 'toofar' ? Promise.resolve('Por enquanto só consigo lembretes para as próximas 24 horas.') :
   invoke<{ said?: string }>('plugin:ultroncommand|run', c).then((r) => r.said || null, () => null);
+/** "Mostra o foguete na TV": the project meant, by its title. Null when none has that name. */
+export function projectOnTv<T extends { title: string }>(said: string, all: T[]): T | null {
+  const plain = (x: string) => x.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const m = said.trim().replace(FILLER, '').replace(/[.!]+$/, '').match(new RegExp(`^(?:mostr[ae]|ampli[ae]|abr[ae]|coloca|põe|bota) (?:o |a |meu |minha )?(?:projeto |holograma |desenho )?(?:d[aeo] )?(.{2,60}?) ${NA_TV}$`, 'iu'));
+  return (m && all.find((c) => plain(c.title).includes(plain(m[1])))) || null;
+}

@@ -6,6 +6,17 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.32',
+    items: [
+      ['Controle da TV numa página só dele', 'Em Funções: setas, volume, canais, números, cores e atalhos de aplicativos. Um campo só para escrever.'],
+      ['Aponte o celular', 'Com o Jarvis na TV, escolha Apontar: o ponteiro segue a sua mão, e um toque clica.'],
+      ['Lousa no celular e na TV', 'Desenhe, escreva e coloque widgets e hologramas. O que muda num lado muda no outro.'],
+      ['Projetos na TV e com conversa', 'O botão Na TV mostra só o projeto. Em cada um, pergunte ou peça uma mudança.'],
+      ['Câmera que reconhece', 'Identifica objetos dentro do celular, aparece na TV e monta uma maquete 3D aproximada do cômodo com seis fotos.'],
+      ['TV mais bonita e leve', 'Widgets inclinados que reagem ao ponteiro, música com ondas e o modo Limpa de volta.'],
+    ],
+  },
+  {
     version: '1.0.31',
     items: [
       ['Música na própria TV', 'Diga “toca Djavan na TV”: ela toca sozinha, no player do YouTube, com os widgets em volta.'],

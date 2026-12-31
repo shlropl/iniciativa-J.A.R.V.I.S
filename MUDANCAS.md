@@ -92,3 +92,13 @@ Ficaram de fora deste repositório: a pasta `.github` (automações do projeto o
 - `tv-app/assinar.py`
 - `tv-app/cert/author_test.p12`
 - `tv-app/cert/tizen-distributor-signer.p12`
+- `android/src-tauri/gen/android/app/src/main/java/com/ultron/phone/Air.kt`
+- `android/src-tauri/gen/android/app/src/test/java/com/ultron/phone/AirTest.kt`
+- `IDEIAS.md`
+- `frontend/public/olho/objetos.tflite`
+- `frontend/src/components/Lousa.tsx`
+- `frontend/src/lib/board.ts`
+- `frontend/src/lib/board.test.ts`
+- `frontend/src/lib/eyes.ts`
+- `frontend/src/lib/eyes.test.ts`
+- `frontend/src/lib/room.ts`

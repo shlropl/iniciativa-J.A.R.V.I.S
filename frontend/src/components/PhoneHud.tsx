@@ -1,7 +1,7 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type TouchEvent } from 'react';
-import { ArrowUp, Camera, ChevronDown, ChevronLeft, ChevronRight, Crosshair, FolderOpen, GraduationCap, LayoutGrid, ListChecks, MessageSquareText, Mic, Monitor, Newspaper, Orbit, Pencil, PersonStanding, Play, Plus, RotateCw, Settings2, Square, Trash2, Tv, X } from 'lucide-react';
+import { ArrowUp, Camera, ChevronDown, ChevronLeft, ChevronRight, Crosshair, FolderOpen, Gamepad2, GraduationCap, LayoutGrid, ListChecks, MessageSquareText, Mic, Monitor, PenLine, Newspaper, Orbit, Pencil, PersonStanding, Play, Plus, RotateCw, Settings2, Square, Trash2, Tv, X } from 'lucide-react';
 import { MAIN, type Chats } from '../lib/chats';
 import { onNativePhone } from '../lib/phone';
 import { allowPilot } from '../lib/pilot';
@@ -126,8 +126,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   tv: boolean; // big and lying down, for the TV through Smart View
   onTv: () => void;
   tvOn: boolean; // the TV has its own page, or is being looked for
-  onTvMain?: () => void; // the TV is the second screen now: make it the main one
-  remote: ReactNode; // the TV is the main screen: this phone is its remote
+  remote: ReactNode; // the page with the TV's controller
+  board: ReactNode; // the page with the board
   onLie: (on: boolean) => void;
   using: string; // the tool at work
   pc: ReactNode;
@@ -148,9 +148,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   const native = onNativePhone(); // Pilot, lessons and the humanoid need the Android app
   const chatRef = useRef<HTMLDivElement>(null);
   const lying = useLying();
-  const remote = !p.vision && p.remote;
-  const wide = native && lying && !p.tv && !p.vision && !remote;
-  const icons = wide || !!remote;
+  const wide = native && lying && !p.tv && !p.vision;
+  const icons = wide;
   const tab = p.sheet ?? (wide ? 'chat' : null);
   const [talked, setTalked] = useState(false); // since opening: old history isn't a headline
   useEffect(() => {
@@ -211,13 +210,13 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   const down = (e: TouchEvent) => {
     const el = e.target as HTMLElement;
     const { clientX: x, clientY: y } = e.touches[0];
-    from.current = !native || p.tv || p.vision || p.sheet || e.touches.length > 1 || el.closest('input,textarea,select,pre,.pg-row,.at-scrim,.at-big,.ph-side,.tr-pad') ? null : { x, y, top: (el.closest('.pg-body,.ph-head')?.scrollTop ?? 0) <= 0 };
+    from.current = !native || p.tv || p.vision || p.sheet || e.touches.length > 1 || el.closest('input,textarea,select,pre,.pg-row,.at-scrim,.at-big,.ph-side,.tr-stage,.tr-pair,.lz-page') ? null : { x, y, top: (el.closest('.pg-body,.ph-head')?.scrollTop ?? 0) <= 0 };
   };
   const up = (e: TouchEvent) => {
     if (!from.current) return;
     const [dx, dy] = [e.changedTouches[0].clientX - from.current.x, e.changedTouches[0].clientY - from.current.y];
     const way = Math.abs(dx) > 70 && Math.abs(dx) > 1.6 * Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : Math.abs(dy) > 90 && Math.abs(dy) > 1.6 * Math.abs(dx) ? (dy > 0 ? 'down' : 'up') : '';
-    const to = { home: { right: 'projects', left: 'tools', up: 'news' }, projects: { left: 'home' }, tools: { right: 'home' }, news: { down: from.current.top ? 'home' : '' } }[p.page] as Record<string, Page | ''>;
+    const to = { home: { right: 'projects', left: 'tools', up: 'news' }, projects: { left: 'home' }, tools: { right: 'home' }, remote: { right: 'tools' }, board: {}, news: { down: from.current.top ? 'home' : '' } }[p.page] as Record<string, Page | ''>;
     from.current = null;
     if (to[way]) p.onPage(to[way] as Page);
   };
@@ -231,7 +230,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   );
 
   return (
-    <div className={`ph ${p.vision ? 'ph-seeing' : p.tv ? 'ph-tv' : remote ? 'ph-remote' : wide ? 'ph-wide' : native ? 'ph-clean' : ''}`} onTouchStart={down} onTouchEnd={up}>
+    <div className={`ph ${p.vision ? 'ph-seeing' : p.tv ? 'ph-tv' : wide ? 'ph-wide' : native ? 'ph-clean' : ''}`} onTouchStart={down} onTouchEnd={up}>
       <style>{CSS}</style>
       <div className="ph-aura" aria-hidden />
 
@@ -243,7 +242,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
           </div>
         )}
         {icons && nav}
-        {(p.tv || remote) && <button className="ph-ico on" onClick={p.onTv} aria-pressed aria-label="Sair do Modo TV"><Tv size={22} /></button>}
+        {p.tvOn && !p.tv && !p.vision && <button className="ph-ico on" onClick={() => p.onPage('remote')} aria-label="Controle da TV"><Tv size={22} /></button>}
+        {p.tv && <button className="ph-ico on" onClick={p.onTv} aria-pressed aria-label="Sair do Modo TV"><Tv size={22} /></button>}
         {!icons && (
           <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label="Chat and activity">
             <MessageSquareText size={22} />
@@ -273,8 +273,6 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </section>
       )}
 
-      {remote}
-
       {p.confirm && !p.vision && (
         <div className="ph-confirm">
           <button className="on" onClick={() => p.onAsk('Sim')}>Enviar</button>
@@ -301,7 +299,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
           </button>
         )}
         <label className="sr-only" htmlFor="ph-input">Message Jarvis</label>
-        <input id="ph-input" value={p.draft} onChange={(e) => p.onDraft(e.target.value)} placeholder={p.pilot ? 'What should I do?' : p.vision ? 'Ask about this' : 'Fale com o Jarvis'} autoComplete="off" enterKeyHint="send" />
+        <input id="ph-input" value={p.draft} onChange={(e) => p.onDraft(e.target.value)} placeholder={p.pilot ? 'O que eu faço?' : p.vision ? 'Pergunte sobre isto' : 'Fale com o Jarvis'} autoComplete="off" enterKeyHint="send" />
         {typed ? (
           <button type="submit" className="ph-go" aria-label="Send"><ArrowUp size={24} /></button>
         ) : (
@@ -313,15 +311,18 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
 
       {wide && <section className="ph-side" aria-label="Conversa">{panel}</section>}
       {native && !p.vision && p.page === 'projects' && p.projects}
+      {native && !p.vision && p.page === 'remote' && p.remote}
+      {native && !p.vision && p.page === 'board' && p.board}
       {native && !p.vision && p.page === 'news' && <NewsPage onHome={() => p.onPage('home')} />}
       {native && !p.vision && p.page === 'tools' && (
         <ToolsPage onHome={() => p.onPage('home')} onFile={p.onFile} onAsk={(s) => (p.onPage('home'), p.onAsk(s))} tools={[
+          { name: 'Controle da TV', icon: Gamepad2, act: () => p.onPage('remote') },
+          { name: 'Lousa', icon: PenLine, act: () => p.onPage('board') },
           { name: 'Câmera', icon: Camera, act: leave(p.onVision) },
           { name: 'Conversa', icon: MessageSquareText, act: leave(() => p.onSheet('chat')) },
           { name: 'Pilot, usa o celular', icon: Crosshair, act: leave(p.onPilot), on: p.pilot },
           { name: 'Ensinar uma tarefa', icon: GraduationCap, act: leave(() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())) },
           { name: p.tvOn ? 'Sair do Modo TV' : 'Modo TV', icon: Tv, act: leave(p.onTv), on: p.tvOn },
-          ...(p.onTvMain ? [{ name: 'TV como principal', icon: Monitor, act: leave(p.onTvMain) }] : []),
           { name: lying ? 'Deixar em pé' : 'Deitar a tela', icon: RotateCw, act: leave(() => p.onLie(!lying)) },
           { name: p.look === 'orb' ? 'Visual humanoide' : 'Visual do núcleo', icon: p.look === 'orb' ? PersonStanding : Orbit, act: leave(p.onLook) },
           { name: 'O que eu fiz', icon: ListChecks, act: leave(() => p.onSheet('activity')) },
@@ -422,11 +423,10 @@ const CSS = `
 .ph-confirm .on{border:0;color:#fff;background:linear-gradient(150deg,color-mix(in srgb,var(--acc) 78%,var(--warm)),color-mix(in srgb,var(--acc) 72%,#000))}
 .ph-ideas{flex:none;display:flex;gap:8px;overflow-x:auto;padding:0 16px 14px;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding:16px}
 .ph-ideas button,.pv-asks button{flex:none;display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 18px;border:1px solid var(--edge);border-radius:24px;background:var(--glass);color:var(--text);font:400 15px "Geist Variable",sans-serif;scroll-snap-align:start}
-.ph-dock{flex:none;display:flex;align-items:center;gap:4px;margin:0 14px 6px;padding:7px;border-radius:36px;background:var(--glass);backdrop-filter:blur(22px) saturate(1.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px var(--edge),0 12px 40px rgba(0,0,0,.5)}
-.ph-dock::before{content:"";position:absolute;inset:-14px 6%;z-index:-1;border-radius:50px;background:linear-gradient(90deg,var(--acc),var(--warm),var(--acc)) 0/200% 100%;filter:blur(24px);opacity:.16;transition:opacity .5s;animation:ph-flow 5s linear infinite}
+.ph-dock{flex:none;display:flex;align-items:center;gap:4px;margin:0 14px 6px;padding:7px;border-radius:36px;background:#0b1130;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px var(--edge),0 12px 40px rgba(0,0,0,.5)}
+.ph-dock::before{content:"";position:absolute;inset:-22px 2%;z-index:-1;border-radius:50px;background:radial-gradient(closest-side,var(--warm),transparent);opacity:.16;transition:opacity .5s;pointer-events:none}
 .ph-dock-listening::before,.ph-dock-speaking::before{opacity:.45}
-.ph-dock-thinking::before{opacity:.5;animation-duration:1.4s}
-@keyframes ph-flow{to{background-position:200% 0}}
+.ph-dock-thinking::before{opacity:.5}
 .ph-dock input{flex:1;min-width:0;height:56px;padding:0 6px;border:0;background:none;color:var(--text);font:400 17px "Geist Variable",sans-serif}
 .ph-dock input:focus-visible{outline:none!important}
 .ph-dock:focus-within{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--acc) 70%,#fff),0 12px 40px rgba(0,0,0,.5)}

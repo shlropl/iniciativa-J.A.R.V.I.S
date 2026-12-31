@@ -113,7 +113,7 @@ export function TvFeed({ onChange }: { onChange: (w: TvWidgets) => void }) {
   useEffect(() => {
     const press = (e: Event) => {
       const act = (e as CustomEvent<string>).detail;
-      if (act === 'here' || act === 'stop') return; // about the TV's own player: UltronPage
+      if (['here', 'stop', 'board', 'close'].includes(act)) return; // about the TV's own player: UltronPage
       void music(act === 'toggle' ? (song.current?.playing ? 'pause' : 'play') : act).then(() => setTimeout(() => void music(), 400)).catch(() => undefined);
     };
     window.addEventListener('jarvis-media', press);
@@ -425,7 +425,9 @@ export function ToolsPage(p: { onHome: () => void; onAsk: (s: string) => void; o
 }
 
 const CSS = `
-.pg{position:absolute!important;inset:0;z-index:4;display:flex;flex-direction:column;padding:max(env(safe-area-inset-top),36px) 0 0;background:radial-gradient(120vw 60vh at 50% 108%,color-mix(in srgb,var(--acc) 30%,#03050f),#03050f);animation:pg-left .28s cubic-bezier(.2,.8,.3,1)}
+.pg{position:absolute!important;inset:0;z-index:4;display:flex;flex-direction:column;padding:max(env(safe-area-inset-top),36px) 0 0;background:radial-gradient(120vw 60vh at 50% 108%,color-mix(in srgb,var(--acc) 30%,#03050f),#03050f);animation:pg-left .38s cubic-bezier(.16,1,.3,1);will-change:transform;contain:layout paint}
+.pg-body>*{animation:pg-in .5s cubic-bezier(.16,1,.3,1) backwards}.pg-body>:nth-child(2){animation-delay:.04s}.pg-body>:nth-child(3){animation-delay:.08s}.pg-body>:nth-child(n+4){animation-delay:.12s}@keyframes pg-in{from{opacity:0;transform:translate3d(0,16px,0)}}
+@media (prefers-reduced-motion:reduce){.pg,.pg-body>*{animation:none}}
 .pg-right{animation-name:pg-right}.pg-down{animation-name:pg-down}
 @keyframes pg-left{from{transform:translateX(-100%)}}@keyframes pg-right{from{transform:translateX(100%)}}@keyframes pg-down{from{transform:translateY(100%)}}
 .pg>header{flex:none;display:flex;align-items:center;gap:4px;min-height:56px;padding:4px 12px}.pg>header h2{flex:1;margin:0;padding-left:8px;font:400 26px/1.1 "Geist Variable",sans-serif;letter-spacing:-.02em}

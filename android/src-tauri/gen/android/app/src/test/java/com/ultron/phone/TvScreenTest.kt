@@ -74,6 +74,30 @@ class TvScreenTest {
         assertTrue(got.contains("""{"m":[1,2]}""") && got.contains("""{"a":"click"}""") && System.nanoTime() - start < 2_000_000_000)
         get("$at/c?n=-2"); assertFalse(s.here)
     }
+    @Test fun theBoardOnlyPassesPlainData() = TvScreen(here, here, "x", 0).use { s ->
+        val got = mutableListOf<String>()
+        TvScreen.onBoard = { got += it }
+        fun put(d: String, own: Boolean = true) = runCatching { (URL("http://${s.address}/l?d=" + java.net.URLEncoder.encode(d, "UTF-8").replace("+", "%20")).openConnection() as HttpURLConnection).run { if (own) setRequestProperty("X-Jarvis", "1"); responseCode } }.getOrDefault(0)
+        try {
+            assertEquals(200, put("""{"o":"del","id":"é '); x"}"""))
+            put("alert(1)"); put("""{"o":"del"}""", own = false)
+            assertEquals(1, got.size)
+            assertEquals("é '); x", org.json.JSONObject(got[0]).getString("id"))
+        } finally { TvScreen.onBoard = null }
+    }
+    @Test fun aProjectRunsLockedAndTheCameraIsAlwaysTheNewest() = TvScreen(here, here, "x", 0).use { s ->
+        s.file("a12", "<b>oi</b>")
+        (URL("http://${s.address}/h?n=a12").openConnection() as HttpURLConnection).run {
+            assertEquals("sandbox allow-scripts", getHeaderField("Content-Security-Policy"))
+            assertEquals("<b>oi</b>", inputStream.reader().readText())
+        }
+        assertEquals(404, get("http://${s.address}/h?n=a13").first)
+        assertThrows(IllegalArgumentException::class.java) { s.file("../x", "") }
+        s.picture("um".toByteArray()); s.picture("dois".toByteArray())
+        later { s.picture("três".toByteArray()); Thread.sleep(100); s.picture(null) }
+        val film = URL("http://${s.address}/v?n=1").readText()
+        assertTrue(film, !film.contains("um\r") && film.contains("dois\r") && film.contains("três\r"))
+    }
     @Test fun keepsWhereYouLeftTheWidgetsAndNothingElse() = TvScreen(here, here, "x", 0).use { s ->
         val got = mutableListOf<String>()
         TvScreen.onLayout = { got += it }

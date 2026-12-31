@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -77,9 +78,14 @@ class Peek(private val activity: Activity) {
     private var page: WebView? = null
     private var id = ""
 
+    @SuppressLint("ClickableViewAccessibility")
     fun show(a: PeekArgs, done: (String) -> Unit) {
         val base = under ?: return done("")
         val root = activity.findViewById<FrameLayout>(android.R.id.content)
+        if (a.move) {
+            page?.takeIf { a.id == id }?.layoutParams = place(base, root, a)
+            return done("")
+        }
         if (page != null && (a.html.isEmpty() || a.id != id)) {
             root.removeView(page)
             page?.destroy()
@@ -87,9 +93,7 @@ class Peek(private val activity: Activity) {
         }
         if (a.html.isEmpty()) return done("")
         require(Regex("a\\d{1,16}").matches(a.id))
-        val from = IntArray(2).also(base::getLocationInWindow)
-        val to = IntArray(2).also(root::getLocationInWindow)
-        val place = FrameLayout.LayoutParams(a.w, a.h).apply { leftMargin = a.x + from[0] - to[0]; topMargin = a.y + from[1] - to[1] }
+        val place = place(base, root, a)
         page?.let { it.layoutParams = place; return done("") } // the same one, moved
         id = a.id
         val now = lockedPage(activity).apply {
@@ -98,10 +102,23 @@ class Peek(private val activity: Activity) {
                 override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, 20 * resources.displayMetrics.density)
             }
         }
+        // Jarvis's page feels the same fingers, so the TV can turn its copy too.
+        now.setOnTouchListener { v, e ->
+            val here = IntArray(2).also(v::getLocationInWindow)
+            val there = IntArray(2).also(base::getLocationInWindow)
+            MotionEvent.obtain(e).apply { offsetLocation((here[0] - there[0]).toFloat(), (here[1] - there[1]).toFloat()) }.also(base::dispatchTouchEvent).recycle()
+            false
+        }
         page = now
         root.addView(now, place)
         now.loadDataWithBaseURL("https://${a.id}.atelie.invalid/", a.html, "text/html", "utf-8", null)
         now.postDelayed({ if (page === now) picture(now, done) else done("") }, 1_800)
+    }
+
+    private fun place(base: View, root: View, a: PeekArgs): FrameLayout.LayoutParams {
+        val from = IntArray(2).also(base::getLocationInWindow)
+        val to = IntArray(2).also(root::getLocationInWindow)
+        return FrameLayout.LayoutParams(a.w, a.h).apply { leftMargin = a.x + from[0] - to[0]; topMargin = a.y + from[1] - to[1] }
     }
 
     private fun picture(view: View, done: (String) -> Unit) {
