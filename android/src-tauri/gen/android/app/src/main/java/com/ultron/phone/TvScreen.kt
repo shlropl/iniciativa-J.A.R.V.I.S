@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Jarvis's screen for the TV's own browser: one page and what it shows now, at an address short enough to type with the
- * remote, and Jarvis's voice. Only the TV is answered, and all it can tell is whether its sound works and that OK was pressed. No Android classes here, so tests can run it.
+ * remote, and Jarvis's voice. Only the TV is answered, and all it can tell is whether its sound works, that OK was pressed, and which music button. No Android classes here, so tests can run it.
  */
 class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page: String, port: Int = 8080) : Closeable {
     private val server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(phone, port), 8) }
@@ -88,6 +88,7 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
         if (lines.none { it.replace(" ", "").equals("host:$address", ignoreCase = true) }) return
         val path = Regex("GET (\\S+) HTTP/1\\.[01]").matchEntire(line)?.groupValues?.get(1) ?: return
         val now = Regex("/s\\?v=(\\d{1,9})&som=([01])").matchEntire(path)?.groupValues
+        val media = Regex("/m\\?a=(previous|next|toggle)").matchEntire(path)?.groupValues?.get(1)
         val file = Regex("/f\\?n=(\\d{1,9})").matchEntire(path)?.groupValues?.get(1)?.toInt()
         val end = Regex("/fim\\?n=(\\d{1,9})&ok=([01])").matchEntire(path)?.groupValues
         when {
@@ -107,6 +108,11 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
                 // Only our own page can send this header: another site on the TV can't make the phone listen.
                 if (lines.none { it.replace(" ", "").equals("x-jarvis:1", ignoreCase = true) }) return
                 onOk?.invoke()
+                send(s, "text/plain", ByteArray(0))
+            }
+            media != null -> {
+                if (lines.none { it.replace(" ", "").equals("x-jarvis:1", ignoreCase = true) }) return
+                onMedia?.invoke(media)
                 send(s, "text/plain", ByteArray(0))
             }
             file != null -> {
@@ -140,6 +146,9 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
         @Volatile var up: TvScreen? = null
         /** OK on the TV's remote: MainActivity tells the page. */
         @Volatile var onOk: (() -> Unit)? = null
+
+        /** An arrow on the remote: previous, next or toggle the music. */
+        @Volatile var onMedia: ((String) -> Unit)? = null
 
         /** How long a WAV lasts, by the bytes per second in its header. */
         internal fun millis(wav: ByteArray): Long {

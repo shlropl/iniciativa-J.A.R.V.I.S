@@ -49,6 +49,17 @@ class TvScreenTest {
         later { get("$at/f?n=2"); get("$at/fim?n=2&ok=0") } // it could not play it
         assertFalse(s.voice(wav)); assertFalse(s.sound)
     }
+    @Test fun musicButtonsOnlyFromItsOwnPage() = TvScreen(here, here, "x", 0).use { s ->
+        val got = mutableListOf<String>()
+        TvScreen.onMedia = { got += it }
+        fun press(path: String, own: Boolean) = runCatching { (URL("http://${s.address}/$path").openConnection() as java.net.HttpURLConnection).run { if (own) setRequestProperty("X-Jarvis", "1"); responseCode } }.getOrDefault(0)
+        try {
+            assertEquals(200, press("m?a=next", true))
+            press("m?a=next", false)
+            assertEquals(404, press("m?a=');alert(1)", true))
+            assertEquals(listOf("next"), got)
+        } finally { TvScreen.onMedia = null }
+    }
     @Test fun aSilentTvIsLeftForThePhone() = TvScreen(here, here, "x", 0).use { s ->
         val start = System.nanoTime()
         assertFalse(s.voice(wav))

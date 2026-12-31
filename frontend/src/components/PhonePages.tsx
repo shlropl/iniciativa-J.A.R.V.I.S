@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Cloud, CloudFog, CloudLightning, CloudRain, CloudSun, FileCode2, Globe, Music2, Pause, Play, Plus, RotateCw, Search, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Smartphone, Sun, ThumbsUp, Tv, X, SquarePlay } from 'lucide-react';
 import { errorText } from '../lib/brain';
+import type { TvWidgets } from '../lib/tvScreen';
 import { CITY, forecast, lookup, newsItems, type NewsItem } from '../lib/skills';
 import type { Creation } from '../lib/studio';
 
@@ -18,16 +19,16 @@ const open = (url: string) => void invoke('plugin:ultroncommand|run', { action: 
 const RESTRICTED = 'Se o botão do Android estiver apagado: Informações do app Jarvis, três pontinhos, Permitir configurações restritas.';
 
 /** Runs now, then every [ms] while the app is in front. */
-function useEvery(ms: number, what: () => void) {
+function useEvery(ms: number, what: () => void, always = false) {
   const latest = useRef(what);
   latest.current = what;
   useEffect(() => {
-    const go = () => !document.hidden && latest.current();
+    const go = () => (always || !document.hidden) && latest.current();
     go();
     const id = setInterval(go, ms);
     document.addEventListener('visibilitychange', go);
     return () => (clearInterval(id), document.removeEventListener('visibilitychange', go));
-  }, [ms]);
+  }, [ms, always]);
 }
 
 const Card = ({ name, className = '', children }: { name: string; className?: string; children: ReactNode }) => (
@@ -74,6 +75,53 @@ const ago = (at: number) => {
 };
 type Story = NewsItem & { topic: string };
 
+async function fetchNews(list: string[]): Promise<{ stories: Story[]; missing: string[] }> {
+  const got = await Promise.allSettled((list.length ? list : ['']).map(async (topic) => newsItems(await lookup('news', topic)).map((n) => ({ ...n, topic }))));
+  const all = got.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  const missing = got.flatMap((r, i) => (r.status === 'rejected' ? [list[i] || 'as principais'] : []));
+  return { stories: all.filter((n, i) => all.findIndex((o) => o.title === n.title) === i).sort((a, b) => (list.length ? b.at - a.at : 0)), missing };
+}
+
+/** The widgets on the TV's first screen. Also while the phone's own screen is off. */
+export function TvFeed({ onChange }: { onChange: (w: TvWidgets) => void }) {
+  const [w, setW] = useState<TvWidgets>({});
+  const song = useRef<Song | null>(null);
+  const cover = useRef({ key: '', src: '', color: '' });
+  const sent = useRef('');
+  const music = useCallback(async (act = '') => {
+    const s = await invoke<Song>('plugin:ultronnotice|media', { act, to: 0, have: cover.current.key });
+    song.current = s;
+    if (s.cover && s.key) {
+      const src = `data:image/jpeg;base64,${s.cover}`;
+      cover.current = { key: s.key, src, color: await colorOf(src) };
+    }
+    const mine = !!s.key && cover.current.key === s.key;
+    // The TV counts the seconds itself: only a new song, a pause or a jump is news.
+    const zero = s.playing ? Math.round((Date.now() - (s.position ?? 0)) / 4000) : s.position;
+    const now = JSON.stringify([s.state, s.key, s.title, s.playing, zero, mine]);
+    if (now === sent.current) return;
+    sent.current = now;
+    setW((o) => ({ ...o, song: { state: s.state, app: s.app, title: s.title, artist: s.artist, playing: s.playing, position: s.position, duration: s.duration, ...(mine && { cover: cover.current.src, color: cover.current.color }) } }));
+  }, []);
+  useEvery(2000, () => void music().catch(() => undefined), true);
+  useEvery(900_000, () => {
+    const city = localStorage.getItem(CITY);
+    // No internet: the TV keeps what it had.
+    if (city) void forecast(city, AbortSignal.timeout(12_000)).then((f) => f && setW((o) => ({ ...o, sky: { now: `${Math.round(f.c.temperature_2m)}°`, words: (SKIES.find(([top]) => f.c.weather_code <= top) ?? SKIES[2])[1], day: `${Math.round(f.d.temperature_2m_min[0])}° a ${Math.round(f.d.temperature_2m_max[0])}°, chuva ${f.d.precipitation_probability_max[0]}%`, city } })), () => undefined);
+    void fetchNews(readTopics()).then(({ stories }) => stories.length && setW((o) => ({ ...o, news: stories.slice(0, 8).map(({ title, from }) => ({ title, from })) })));
+  }, true);
+  useEffect(() => {
+    const press = (e: Event) => {
+      const act = (e as CustomEvent<string>).detail;
+      void music(act === 'toggle' ? (song.current?.playing ? 'pause' : 'play') : act).then(() => setTimeout(() => void music(), 400)).catch(() => undefined);
+    };
+    window.addEventListener('jarvis-media', press);
+    return () => window.removeEventListener('jarvis-media', press);
+  }, [music]);
+  useEffect(() => onChange(w), [onChange, w]);
+  return null;
+}
+
 /** Only the subjects you follow. With none yet, today's main news. */
 export function NewsPage({ onHome }: { onHome: () => void }) {
   const [topics, setTopics] = useState(readTopics);
@@ -85,10 +133,8 @@ export function NewsPage({ onHome }: { onHome: () => void }) {
   const change = editing || !topics.length;
   const load = useCallback(async (list: string[]) => {
     setItems(null), setSaid('');
-    const got = await Promise.allSettled((list.length ? list : ['']).map(async (topic) => newsItems(await lookup('news', topic)).map((n) => ({ ...n, topic }))));
-    const all = got.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-    const missing = got.flatMap((r, i) => (r.status === 'rejected' ? [list[i] || 'as principais'] : []));
-    setItems(all.filter((n, i) => all.findIndex((o) => o.title === n.title) === i).sort((a, b) => (list.length ? b.at - a.at : 0)));
+    const { stories, missing } = await fetchNews(list);
+    setItems(stories);
     setSaid(missing.length ? `Não consegui buscar ${missing.join(', ')}. Veja a internet e toque em atualizar.` : '');
   }, []);
   useEffect(() => void load(topics), [load, topics]);

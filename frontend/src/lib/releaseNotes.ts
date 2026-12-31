@@ -6,6 +6,10 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.30',
+    items: [['Widgets na TV', 'A tela inicial da TV mostra a música do celular com a capa, a hora, o tempo e as suas notícias. As setas do controle trocam de música.']],
+  },
+  {
     version: '1.0.29',
     items: [
       ['Tela limpa com três caminhos', 'Deslize ou toque nas setas: à esquerda seus projetos, à direita as funções, embaixo as notícias.'],

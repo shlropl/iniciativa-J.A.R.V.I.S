@@ -20,7 +20,8 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
-import { TV_PAGE, type OnTv } from '../lib/tvScreen';
+import { TV_PAGE, type OnTv, type TvWidgets } from '../lib/tvScreen';
+import { TvFeed } from '../components/PhonePages';
 import { agentNote, newJob, work } from '../lib/agent';
 import { Atelie } from '../components/Atelie';
 import { create, drop, keep, parseWish, picture, readStudio, type Creation, type Wish } from '../lib/studio';
@@ -357,6 +358,7 @@ export function UltronPage() {
   const [studio, setStudio] = useState<Creation[]>(readStudio);
   const [tv, setTv] = useState(false); // Modo TV
   const [onTv, setOnTv] = useState(false); // the TV's own browser shows Jarvis
+  const [widgets, setWidgets] = useState<TvWidgets>({}); // on the TV's first screen
   const [using, setUsing] = useState(''); // the tool at work
   const [acts, setActs] = useState<{ ts: number; tool: string; result: string }[]>([]); // what the phone did, newest first
   const [making, setMaking] = useState<number | null>(null); // letters so far, while the AI creates
@@ -1765,9 +1767,9 @@ export function UltronPage() {
   const tvText = heardLive || (phase === 'thinking' ? using || asked : replied);
   useEffect(() => {
     if (!onTv) return;
-    const now: OnTv = { phase, text: tvText, ...(art && { picture: picture(art), title: art.title }) };
+    const now: OnTv = { phase, text: tvText, ...(art && { picture: picture(art), title: art.title }), widgets };
     void invoke('plugin:ultroncommand|tvshow', { state: JSON.stringify(now) }).catch(() => undefined);
-  }, [onTv, phase, tvText, art]);
+  }, [onTv, phase, tvText, art, widgets]);
 
   const tapTv = () => {
     tvMode(!tv);
@@ -2200,6 +2202,7 @@ export function UltronPage() {
         <div className="jv-sub jv-url">{REPO}</div>
       </div>
 
+      {onTv && <TvFeed onChange={setWidgets} />}
       {onPhone() ? (
         <PhoneHud
           phase={phase}

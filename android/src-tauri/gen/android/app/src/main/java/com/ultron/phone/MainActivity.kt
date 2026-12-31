@@ -16,6 +16,8 @@ class MainActivity : TauriActivity() {
     page = webView
     BackgroundService.onStop = { webView.evaluateJavascript("window.dispatchEvent(new Event('jarvis-stop'))", null) }
     TvScreen.onOk = { runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new Event('jarvis-ok'))", null) } }
+    // One of three fixed words (TvScreen.kt), never text from the TV.
+    TvScreen.onMedia = { act -> runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jarvis-media',{detail:'$act'}))", null) } }
   }
 
   // Tauri pauses the page when you leave the app: a conversation in the background goes on.
@@ -33,6 +35,7 @@ class MainActivity : TauriActivity() {
   override fun onDestroy() {
     BackgroundService.onStop = null
     TvScreen.onOk = null
+    TvScreen.onMedia = null
     BackgroundService.set(this, false)
     super.onDestroy()
   }
