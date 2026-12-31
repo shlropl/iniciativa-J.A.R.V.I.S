@@ -53,6 +53,7 @@ Ficaram de fora deste repositório: a pasta `.github` (automações do projeto o
 - `frontend/src/lib/phone.ts`
 - `frontend/src/lib/releaseNotes.ts`
 - `frontend/src/lib/routines.ts`
+- `frontend/src/lib/skills.test.ts`
 - `frontend/src/lib/skills.ts`
 - `frontend/src/lib/teach.ts`
 - `frontend/src/lib/update.ts`
@@ -62,7 +63,6 @@ Ficaram de fora deste repositório: a pasta `.github` (automações do projeto o
 
 ## Arquivos novos
 
-- `MUDANCAS.md`
 - `MUDANCAS.md`
 - `README-OpenUltron.md`
 - `android/src-tauri/gen/android/app/src/main/assets/jarvis.wgt`
@@ -76,7 +76,7 @@ Ficaram de fora deste repositório: a pasta `.github` (automações do projeto o
 - `android/src-tauri/gen/android/app/src/test/java/com/ultron/phone/TvScreenTest.kt`
 - `android/src-tauri/gen/android/app/src/test/java/com/ultron/phone/TvTest.kt`
 - `frontend/src/components/Atelie.tsx`
-- `frontend/src/components/PhoneDesk.tsx`
+- `frontend/src/components/PhonePages.tsx`
 - `frontend/src/lib/agent.test.ts`
 - `frontend/src/lib/agent.ts`
 - `frontend/src/lib/commands.pt.test.ts`

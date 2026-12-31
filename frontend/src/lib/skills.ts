@@ -126,6 +126,17 @@ export function readResults(html: string): string[] {
   }).slice(0, 5);
 }
 
+export type NewsItem = { title: string; from: string; at: number; url: string };
+/** The same feed for the news page: each headline apart from its paper, with its link. */
+export const newsItems = (xml: string): NewsItem[] =>
+  xml.split('<item>').slice(1, 31).flatMap((part) => {
+    const from = plain(part.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] ?? '');
+    const title = plain(part.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '').replace(from ? ` - ${from}` : /$/, '');
+    const url = plain(part.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? '');
+    const at = Date.parse(part.match(/<pubDate>([^<]+)/)?.[1] ?? '');
+    return title && url.startsWith('https://') ? [{ title, from, at: at || 0, url }] : [];
+  });
+
 /** Google News' feed: headline with its paper, and the day. */
 export const readNews = (xml: string): string[] =>
   xml.split('<item>').slice(1, 7).flatMap((part) => {

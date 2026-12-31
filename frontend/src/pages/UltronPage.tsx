@@ -33,7 +33,7 @@ import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { Tip } from '../components/Tip';
 import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
-import { parseCommand, runCommand, tvModeCommand, deskCommand, lieCommand } from '../lib/commands';
+import { parseCommand, runCommand, tvModeCommand, pageCommand, lieCommand, type Page } from '../lib/commands';
 import { dropReply, noticeCommand, replyWaits } from '../lib/notices';
 import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
@@ -63,6 +63,7 @@ type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
   ultron: { label: 'Ultron red', c: '#ff2a1f' },
+  deep: { label: 'Azul escuro', c: '#1f5eff' },
   neon: { label: 'Neon blue', c: '#2f9bff' },
   arc: { label: 'Arc cyan', c: '#3ee6ff' },
   crimson: { label: 'Crimson', c: '#ff4d5e' },
@@ -105,7 +106,6 @@ export type Settings = {
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
-  desk: boolean; // phone: the panel with widgets
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
 };
 
@@ -128,7 +128,6 @@ const DEFAULTS: Settings = {
   pauseMs: 1600,
   bargeIn: true,
   look: 'orb',
-  desk: false,
   orb: 'neural',
 };
 
@@ -180,6 +179,8 @@ function loadSettings(): Settings {
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
     // Phone, once: the microphone is on while the app is open. The switch in Settings turns it off.
     if (onNativePhone() && !saved.openMic) Object.assign(saved, { openMic: true, autoListen: true });
+    // Phone, once: the darker blue. Any other colour can be chosen in Settings.
+    if (onNativePhone() && !saved.deep) Object.assign(saved, { deep: true, accent: 'deep' });
     if (!HAS_BROWSER_VOICE && !onNativePhone() && saved.engine === 'browser') saved.engine = 'ultron'; // it would be silent
     return { ...DEFAULTS, ...saved };
   } catch {
@@ -350,6 +351,9 @@ export function UltronPage() {
   camRef.current = cam;
   const [scan, setScan] = useState(false); // reading the PC's link code
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [page, setPage] = useState<Page>('home');
+  const [project, setProject] = useState(''); // the one open in its little window
+  const goPage = useCallback((to: Page) => (setProject(''), setPage(to)), []);
   const [studio, setStudio] = useState<Creation[]>(readStudio);
   const [tv, setTv] = useState(false); // Modo TV
   const [onTv, setOnTv] = useState(false); // the TV's own browser shows Jarvis
@@ -1099,6 +1103,7 @@ export function UltronPage() {
   const tvMode = useCallback((on: boolean) => {
     setTv(on);
     setSheet(null);
+    goPage('home');
     setOnTv(false);
     const mode = ++tvRunRef.current;
     void (async () => {
@@ -1107,17 +1112,17 @@ export function UltronPage() {
       if (!on && lieRef.current) lie(true); // as it was before the TV
       const { shown, why, address } = await invoke<{ shown: boolean; why: string; address: string }>('plugin:ultroncommand|tvscreen', { on, page: on ? TV_PAGE : '' });
       if (!on || mode !== tvRunRef.current) return;
-      say({ role: 'system', text: shown ? 'Estou na TV. Se ela pedir, aperte OK no controle para ouvir por lá.' : address ? `${why} Nela, abra o app Internet e digite tudo, com o http: http://${address}` : why || 'Não achei a TV na rede. Escolha a sua no Smart View.' });
+      say({ role: 'system', text: shown ? 'Estou na TV. O som sai por lá em alguns segundos.' : address ? `${why} Nela, abra o app Internet e digite tudo, com o http: http://${address}` : why || 'Não achei a TV na rede. Escolha a sua no Smart View.' });
       if (shown) setOnTv(true);
       else if (address) {
         const came = await invoke<{ shown: boolean }>('plugin:ultroncommand|tvwait');
         if (mode !== tvRunRef.current) return;
         if (came.shown) setOnTv(true);
-        say({ role: 'system', text: came.shown ? 'Estou na TV. Se ela pedir, aperte OK no controle para ouvir por lá.' : `A TV não abriu http://${address}. Toque no ícone de TV duas vezes para tentar de novo.` });
+        say({ role: 'system', text: came.shown ? 'Estou na TV. O som sai por lá em alguns segundos.' : `A TV não abriu http://${address}. Toque no ícone de TV duas vezes para tentar de novo.` });
       }
       else await invoke('plugin:ultroncommand|smartview').catch((e) => say({ role: 'system', text: `${why} ${errorText(e)}` })); // the reason stays on the screen
     })().catch((e) => say({ role: 'system', text: errorText(e) }));
-  }, [lie, say]);
+  }, [lie, say, goPage]);
 
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
@@ -1140,18 +1145,20 @@ export function UltronPage() {
       const wish: Wish | null = from ? { kind: from.kind, title: from.title, ask: text, from } : onNativePhone() && !visionRef.current ? parseWish(text) : null;
       setUsing('');
       const make = async (wish: Wish) => {
-        setSheet('atelie');
+        setSheet(null);
+        goPage('projects');
         setMaking(0);
         let said: string;
         try {
           const made = await create(wish, loadLink(), abort.signal, (n) => runId === runIdRef.current && setMaking(n));
           if (runId !== runIdRef.current) return;
           setStudio(keep(made));
-          said = from ? 'Pronto, já mudei.' : `Pronto! ${made.title} está no Ateliê.`;
+          setProject(made.id);
+          said = from ? 'Pronto, já mudei.' : `Pronto! ${made.title} está nos seus projetos.`;
         } catch (e) {
           if (runId !== runIdRef.current) return;
           said = errorText(e);
-          setSheet(null); // the reason shows on the main screen
+          goPage('home'); // the reason shows on the main screen
         } finally {
           if (runId === runIdRef.current || abort.signal.aborted) setMaking(null);
         }
@@ -1170,10 +1177,10 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      const panel = onNativePhone() ? deskCommand(text) : null;
-      if (panel !== null) {
-        if (panel) setLook('orb');
-        update({ desk: panel });
+      const to = onNativePhone() ? pageCommand(text) : null;
+      if (to) {
+        setSheet(null);
+        goPage(to);
         abortRef.current = null;
         return resume();
       }
@@ -1752,7 +1759,7 @@ export function UltronPage() {
   }, [go, interrupt, stopMic]);
 
   // What the TV's page shows: the drawing you just asked for, or the words.
-  const art = sheet === 'atelie' && making === null && studio[0]?.kind === 'svg' ? studio[0] : null;
+  const art = studio.find((c) => c.id === project && c.kind === 'svg') ?? null;
   const asked = [...log].reverse().find((l) => l.role === 'user')?.text ?? '';
   const replied = [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? 'Diga “Jarvis” e o seu pedido.';
   const tvText = heardLive || (phase === 'thinking' ? using || asked : replied);
@@ -1859,7 +1866,7 @@ export function UltronPage() {
     window.addEventListener('offline', warm);
     return () => window.removeEventListener('offline', warm);
   }, [link, setup]);
-  const clear = !flying && !(pilotCard || support || vision || sheet || showSettings || scan || setup);
+  const clear = !flying && !project && !(pilotCard || support || vision || sheet || showSettings || scan || setup);
   const quiet = phase === 'idle' && clear;
   const [news, setNews] = useState<Notes | null>(null); // once after an update
   const updates = useUpdate((quiet || (clear && phase === 'listening')) && !news);
@@ -1869,8 +1876,8 @@ export function UltronPage() {
   const showNews = !!news && quiet && !updates.open;
   const closeNews = () => (notesSeen(updates.mine), setNews(null));
   const goSettings = (page: SettingsPage | null) => (page ? setSettingsPage(page) : setShowSettings(false));
-  useBack(onPhone() && (tv || updates.open || showNews || !!pilotCard || !!support || vision || !!sheet || showSettings || scan || !!setup), () =>
-    updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : vision ? setVision(false) : tvMode(false),
+  useBack(onPhone() && (tv || updates.open || showNews || !!pilotCard || !!support || vision || !!sheet || page !== 'home' || showSettings || scan || !!setup), () =>
+    updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : vision ? setVision(false) : project ? setProject('') : page !== 'home' ? goPage('home') : tvMode(false),
   );
 
   useEffect(() => {
@@ -2209,10 +2216,15 @@ export function UltronPage() {
           draft={draft}
           sheet={sheet}
           onSheet={setSheet}
-          atelie={
+          page={page}
+          onPage={goPage}
+          projects={
             <Atelie
               items={studio}
               making={making}
+              openId={project}
+              onOpen={setProject}
+              onHome={() => goPage('home')}
               onAsk={ask}
               onChange={(c, s) => ((changeRef.current = c), ask(s))}
               onDelete={(id) => setStudio(drop(id))}
@@ -2226,9 +2238,7 @@ export function UltronPage() {
           waking={look === 'humanoid' && !headReady && !vision}
           update={!!updates.update}
           onLook={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
-          desk={settings.desk}
-          onDesk={(desk) => update({ desk })}
-          onFile={(c) => (setStudio(keep(c)), setSheet('atelie'))}
+          onFile={(c) => (setStudio(keep(c)), goPage('projects'), setProject(c.id))}
           onVision={() => setVision((v) => !v)}
           onSettings={() => (setSettingsPage('menu'), setShowSettings(true))}
           onCore={onCore}

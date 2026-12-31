@@ -107,7 +107,29 @@ export const keep = (c: Creation): Creation[] => {
   const all = readStudio();
   return write(all.some((o) => o.id === c.id) ? all.map((o) => (o.id === c.id ? c : o)) : [c, ...all]);
 };
-export const drop = (id: string): Creation[] => write(readStudio().filter((c) => c.id !== id));
+export const drop = (id: string): Creation[] => {
+  const { [id]: _, ...rest } = readThumbs();
+  localStorage.setItem(THUMBS, JSON.stringify(rest));
+  return write(readStudio().filter((c) => c.id !== id));
+};
+
+const THUMBS = 'ultron.phone.thumbs';
+/** A small picture of each page, taken while it runs in its little window. */
+export const readThumbs = (): Record<string, string> => JSON.parse(localStorage.getItem(THUMBS) || '{}') as Record<string, string>;
+
+export type Sort = '3d' | 'svg' | 'html' | 'code';
+export const SORTS: Record<Sort, string> = { '3d': 'Holograma 3D', svg: 'Desenho', html: 'App ou painel', code: 'Código' };
+export const sortOf = (c: Creation): Sort => (c.kind === 'html' && /\bHolo\(/.test(c.code) ? '3d' : c.kind);
+/** The parts a hologram names with h.label('...'). */
+export const partsOf = (c: Creation): string[] => [...new Set([...c.code.matchAll(/\.label\(\s*(['"`])(.{1,40}?)\1/g)].map((m) => m[2]))];
+
+/** Runs a page in a small window over [box], and keeps a picture of it. */
+export async function peek(c: Creation, box: DOMRect): Promise<void> {
+  const k = devicePixelRatio;
+  const { thumb } = await invoke<{ thumb: string }>('plugin:ultroncommand|peek', { id: c.id, html: locked(c.code), x: Math.round(box.x * k), y: Math.round(box.y * k), w: Math.round(box.width * k), h: Math.round(box.height * k) });
+  if (thumb) localStorage.setItem(THUMBS, JSON.stringify({ ...readThumbs(), [c.id]: `data:image/jpeg;base64,${thumb}` }));
+}
+export const unpeek = (): Promise<unknown> => invoke('plugin:ultroncommand|peek', { html: '' });
 
 const LOCK = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
 /** A página com a tranca: nada entra da internet e nada sai para ela. */

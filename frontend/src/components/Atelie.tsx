@@ -1,74 +1,138 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowUp, Code, Copy, Download, Play, Trash2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { AppWindow, ArrowUp, Box, Code, Copy, Download, Image, Maximize2, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { errorText } from '../lib/brain';
-import { picture, run, toGallery, type Creation } from '../lib/studio';
+import { SORTS, partsOf, peek, picture, readThumbs, run, sortOf, toGallery, unpeek, type Creation, type Sort } from '../lib/studio';
+import { Page } from './PhonePages';
 
-const IDEAS = ['Desenha um dragão azul na neve', 'Holograma 3D de um motor a jato', 'Cria um painel de gastos com abas', 'Programa um jogo da velha'];
+const IDEAS = ['Holograma 3D de um motor a jato', 'Desenha um dragão azul na neve', 'Cria um painel de gastos com abas', 'Programa um jogo da velha'];
+const ICONS: Record<Sort, typeof Box> = { '3d': Box, svg: Image, html: AppWindow, code: Code };
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const born = (c: Creation) => new Date(Number(c.id.slice(1))).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
 
-/** As criações do Jarvis, uma por aba. */
-export function Atelie(p: { items: Creation[]; making: number | null; onAsk: (s: string) => void; onChange: (c: Creation, s: string) => void; onDelete: (id: string) => void }) {
-  const [openId, setOpenId] = useState('');
-  const [code, setCode] = useState(false);
+type Props = { items: Creation[]; making: number | null; openId: string; onOpen: (id: string) => void; onHome: () => void; onAsk: (s: string) => void; onChange: (c: Creation, s: string) => void; onDelete: (id: string) => void };
+
+/** Tudo o que o Jarvis criou, um quadradinho por projeto. */
+export function Atelie(p: Props) {
+  const [find, setFind] = useState('');
+  const [filters, setFilters] = useState(false);
+  const [sort, setSort] = useState<Sort | ''>('');
+  const [byName, setByName] = useState(false);
+  const [draft, setDraft] = useState('');
+  const thumbs = readThumbs();
+  const open = p.items.find((c) => c.id === p.openId);
+  const list = p.items.filter((c) => (!sort || sortOf(c) === sort) && plain(c.title).includes(plain(find.trim())));
+  if (byName) list.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
+  const submit = (e: FormEvent) => (e.preventDefault(), draft.trim() && (p.onAsk(draft.trim()), setDraft('')));
+  return (
+    <Page from="left" title="Projetos" onHome={p.onHome}>
+      <style>{CSS}</style>
+      <div className="pg-find">
+        <Search size={19} aria-hidden />
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Procurar um projeto" aria-label="Procurar um projeto" enterKeyHint="search" />
+        <button onClick={() => setFilters(!filters)} aria-expanded={filters} aria-pressed={filters || !!sort || byName} aria-label="Filtros"><SlidersHorizontal size={21} /></button>
+      </div>
+      {filters && (
+        <div className="pg-chips" role="group" aria-label="Filtros">
+          {(['', '3d', 'svg', 'html', 'code'] as const).map((s) => <button key={s} aria-pressed={sort === s} onClick={() => setSort(s)}>{s ? SORTS[s] : 'Todos'}</button>)}
+          <button aria-pressed={byName} onClick={() => setByName(!byName)}>De A a Z</button>
+        </div>
+      )}
+      {p.making !== null && <p className="at-making" role="status">Criando{p.making ? `, ${p.making} letras até agora` : ''}. Pode levar um ou dois minutos.</p>}
+      {list.length > 0 && (
+        <div className="at-grid">
+          {list.map((c) => {
+            const Icon = ICONS[sortOf(c)];
+            const src = c.kind === 'svg' ? picture(c) : thumbs[c.id];
+            return <button key={c.id} onClick={() => p.onOpen(c.id)}><span>{src ? <img src={src} alt="" loading="lazy" /> : <Icon size={46} strokeWidth={1.1} aria-hidden />}</span><b>{c.title}</b><small>{SORTS[sortOf(c)]}</small></button>;
+          })}
+        </div>
+      )}
+      {p.items.length > 0 && !list.length && <p className="pg-said">Nenhum projeto assim. Mude a busca ou os filtros.</p>}
+      {!p.items.length && p.making === null && (
+        <div className="pg-edit"><p>Peça um holograma, um desenho, um app ou um código. Cada projeto fica guardado aqui.</p>
+          <div className="pg-chips">{IDEAS.map((i) => <button key={i} className="pg-new" onClick={() => p.onAsk(i)}>{i}</button>)}</div></div>
+      )}
+      {p.making === null && (
+        <form className="pg-ask at-new" onSubmit={submit}>
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Criar: holograma 3D de um foguete" aria-label="O que criar" enterKeyHint="send" />
+          <button aria-label="Criar"><Plus size={22} /></button>
+        </form>
+      )}
+      {open && <Mini key={open.id + open.code.length} c={open} {...p} />}
+    </Page>
+  );
+}
+
+/** A telinha de um projeto: ele rodando, o que ele é, e o botão de ampliar. */
+function Mini({ c, onOpen, onChange, onDelete }: Props & { c: Creation }) {
+  const stage = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState('');
   const [said, setSaid] = useState('');
-  const newest = p.items[0]?.id;
-  useEffect(() => setOpenId(newest ?? ''), [newest]);
-  const c = p.items.find((i) => i.id === openId) ?? p.items[0];
-  useEffect(() => (setSaid(''), setCode(false)), [c?.id]);
-
-  const act = (what: Promise<void>, done = '') => void what.then(() => setSaid(done), (e) => setSaid(errorText(e)));
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!draft.trim()) return;
-    if (c) p.onChange(c, draft.trim());
-    else p.onAsk(draft.trim());
-    setDraft('');
-  };
-  if (p.making !== null) return <p className="ph-empty" role="status">Criando{p.making ? `, ${p.making} letras até agora` : ''}. Pode levar um ou dois minutos.</p>;
-  if (!c)
-    return (
-      <div className="at-start">
-        <p>Peça um desenho, um app, um painel ou um código. Cada criação fica aqui, na sua aba.</p>
-        {IDEAS.map((i) => <button key={i} onClick={() => p.onAsk(i)}>{i}</button>)}
-      </div>
-    );
+  const [big, setBig] = useState(false);
+  const act = (what: Promise<unknown>, done = '') => void what.then(() => setSaid(done), (e) => setSaid(errorText(e)));
+  // The page itself runs in Android's own locked window, laid over this square.
+  useLayoutEffect(() => {
+    if (c.kind !== 'html') return;
+    const place = () => stage.current && void peek(c, stage.current.getBoundingClientRect()).catch((e) => setSaid(errorText(e)));
+    const eye = new ResizeObserver(place);
+    eye.observe(stage.current!);
+    window.addEventListener('resize', place);
+    return () => (eye.disconnect(), window.removeEventListener('resize', place), void unpeek());
+  }, [c]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onOpen('');
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onOpen]);
+  const parts = partsOf(c);
+  const submit = (e: FormEvent) => (e.preventDefault(), draft.trim() && onChange(c, draft.trim()));
+  const show = c.kind === 'svg' ? <img src={picture(c)} alt={c.title} /> : c.kind === 'code' ? <pre>{c.code}</pre> : <span role="status">Abrindo</span>;
+  if (big)
+    return <div className="at-big" role="dialog" aria-label={c.title}>{show}<button className="ph-ico" onClick={() => setBig(false)} aria-label="Diminuir"><X size={24} /></button></div>;
   return (
-    <div className="at">
-      <style>{CSS}</style>
-      <div className="at-tabs" role="tablist" aria-label="Criações">
-        {p.items.map((i) => <button key={i.id} role="tab" aria-selected={i.id === c.id} onClick={() => setOpenId(i.id)}>{i.title}</button>)}
-      </div>
-      {code || c.kind === 'code' ? <pre className="at-code">{c.code}</pre>
-        : c.kind === 'svg' ? <img className="at-pic" src={picture(c)} alt={c.title} />
-        : <button className="at-run" onClick={() => act(run(c))}><Play size={34} aria-hidden /> Abrir {c.title}</button>}
-      {said && <p className="at-said" role="status">{said}</p>}
-      <div className="at-acts">
-        {c.kind === 'svg' && <button onClick={() => act(toGallery(c), 'Salvo na galeria.')}><Download size={18} aria-hidden /> Salvar</button>}
-        {c.kind !== 'code' && <button aria-pressed={code} onClick={() => setCode(!code)}><Code size={18} aria-hidden /> Código</button>}
-        <button onClick={() => act(navigator.clipboard.writeText(c.code), 'Código copiado.')}><Copy size={18} aria-hidden /> Copiar</button>
-        <button onClick={() => window.confirm(`Apagar “${c.title}”? Não dá para desfazer.`) && p.onDelete(c.id)} aria-label="Apagar"><Trash2 size={18} /></button>
-      </div>
-      <form className="at-ask" onSubmit={submit}>
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="O que eu mudo aqui?" aria-label="O que mudar nesta criação" enterKeyHint="send" />
-        <button aria-label="Mudar"><ArrowUp size={22} /></button>
-      </form>
+    <div className="at-scrim" onClick={() => onOpen('')}>
+      <section className="at-mini" role="dialog" aria-label={c.title} onClick={(e) => e.stopPropagation()}>
+        <header><h3>{c.title}</h3><button className="ph-ico" onClick={() => onOpen('')} aria-label="Fechar"><X size={22} /></button></header>
+        <div className="at-stage" ref={stage}>{show}</div>
+        <dl>
+          <dt>Tipo</dt><dd>{SORTS[sortOf(c)]}</dd>
+          <dt>Criado em</dt><dd>{born(c)}</dd>
+          {parts.length > 0 && <><dt>Partes</dt><dd>{parts.join(', ')}</dd></>}
+        </dl>
+        {said && <p className="pg-said" role="status">{said}</p>}
+        <div className="at-acts">
+          <button className="on" onClick={() => (c.kind === 'html' ? act(run(c)) : setBig(true))}><Maximize2 size={18} aria-hidden /> Ampliar</button>
+          {c.kind === 'svg' && <button onClick={() => act(toGallery(c), 'Salvo na galeria.')} aria-label="Salvar na galeria"><Download size={19} /></button>}
+          <button onClick={() => act(navigator.clipboard.writeText(c.code), 'Código copiado.')} aria-label="Copiar o código"><Copy size={19} /></button>
+          <button onClick={() => window.confirm(`Apagar “${c.title}”? Não dá para desfazer.`) && (onOpen(''), onDelete(c.id))} aria-label="Apagar"><Trash2 size={19} /></button>
+        </div>
+        <form className="pg-ask" onSubmit={submit}>
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="O que eu mudo aqui?" aria-label="O que mudar neste projeto" enterKeyHint="send" />
+          <button aria-label="Mudar"><ArrowUp size={22} /></button>
+        </form>
+      </section>
     </div>
   );
 }
 
 const CSS = `
-.at{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0}
-.at-tabs{flex:none;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
-.at-tabs button{flex:none;max-width:200px;min-height:44px;padding:0 16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--edge);border-radius:22px;background:none;color:var(--muted);font:500 15px "Geist Variable",sans-serif}
-.at-tabs button[aria-selected=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 30%,#08081c);color:var(--text)}
-.at-pic{flex:1;min-height:0;width:100%;object-fit:contain;border-radius:20px;background:#0b0b1d}
-.at-code{flex:1;min-height:0;margin:0;padding:14px;overflow:auto;border-radius:20px;background:#0b0b1d;color:var(--text);font-size:13px;line-height:1.5}
-.at-run{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;border:1px solid var(--edge);border-radius:20px;background:color-mix(in srgb,var(--acc) 16%,#08081c);color:var(--text);font:600 20px "Geist Variable",sans-serif}
-.at-said{flex:none;margin:0;text-align:center;font-size:15px;color:var(--muted)}
-.at-acts,.at-ask{flex:none;display:flex;gap:8px}
-.at-acts button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:46px;border:1px solid var(--edge);border-radius:23px;background:var(--glass);color:var(--text);font:500 15px "Geist Variable",sans-serif}
-.at-acts button[aria-pressed=true]{background:var(--text);color:#05051a}
-.at-acts button:last-child{flex:0 0 50px}
-.at-ask input{flex:1;min-width:0;height:50px;padding:0 18px;border:1px solid var(--edge);border-radius:25px;background:#0b0b1d;color:var(--text);font:400 16px "Geist Variable",sans-serif}
-.at-ask button{width:50px;height:50px;display:grid;place-items:center;border:0;border-radius:25px;background:var(--acc);color:#fff}
+.pg-find{position:sticky;top:0;z-index:1;display:flex;gap:8px}.pg-find>svg{position:absolute;left:17px;top:15px;color:var(--muted);pointer-events:none}.pg-find input{padding-left:46px}
+.pg-find button{flex:none;display:grid;place-items:center;width:50px;height:50px;padding:0;border:1px solid var(--edge);border-radius:16px;background:#070a18;color:var(--text)}.pg-find button[aria-pressed=true]{background:var(--acc);border-color:transparent}
+.at-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.at-grid button{min-width:0;padding:0;border:0;background:none;color:var(--text);text-align:left}
+.at-grid span{display:grid;place-items:center;width:100%;aspect-ratio:1;overflow:hidden;border:1px solid var(--edge);border-radius:24px;background:radial-gradient(circle at 50% 60%,color-mix(in srgb,var(--acc) 34%,#050816),#050816 75%);color:color-mix(in srgb,var(--acc) 45%,#fff)}
+.at-grid img{width:100%;height:100%;object-fit:cover}
+.at-grid b{display:block;margin:9px 4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 15px "Geist Variable",sans-serif}.at-grid small{display:block;margin:2px 4px 0;font-size:13px;color:var(--muted)}
+.at-making{margin:0;padding:14px 16px;border-radius:20px;background:color-mix(in srgb,var(--acc) 30%,#070a18);font-size:15px;line-height:1.45}
+.at-new{position:sticky;bottom:0;margin-top:auto;padding-top:8px}
+.at-scrim{position:absolute;inset:0;z-index:3;display:grid;place-items:center;padding:16px;background:rgba(1,2,8,.78);animation:jv-fade .2s}
+.at-mini{display:flex;flex-direction:column;gap:12px;width:min(100%,430px);max-height:100%;overflow-y:auto;padding:10px 16px 16px;border:1px solid var(--edge);border-radius:32px;background:#060918}
+.at-mini header{display:flex;align-items:center;margin-right:-8px}.pg .at-mini h3{flex:1;display:block;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:19px}
+.at-stage{flex:none;display:grid;place-items:center;width:100%;height:min(100vw - 66px,364px,42dvh);overflow:hidden;border-radius:20px;background:#020a14;color:var(--muted)}
+.at-stage img{width:100%;height:100%;object-fit:contain}.at-stage pre{width:100%;height:100%;margin:0;padding:14px;overflow:auto;color:var(--text);font-size:12px;line-height:1.5}
+.at-mini dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0;font-size:15px;line-height:1.4}.at-mini dt{color:var(--muted)}.at-mini dd{margin:0;overflow-wrap:anywhere}
+.at-acts{display:flex;gap:8px}.at-acts button{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:50px;height:50px;padding:0;border:1px solid var(--edge);border-radius:25px;background:none;color:var(--text);font:600 16px "Geist Variable",sans-serif}.at-acts .on{flex:1;border:0;background:var(--acc);color:#fff}
+.at-big{position:fixed;inset:0;z-index:4;display:grid;place-items:center;overflow:auto;background:#02040c}.at-big img{width:100%;height:100%;object-fit:contain}.at-big pre{align-self:start;justify-self:start;margin:0;padding:max(env(safe-area-inset-top),36px) 60px 40px 16px;font-size:13px;line-height:1.5}
+.at-big .ph-ico{position:fixed;top:max(env(safe-area-inset-top),36px);right:12px;background:#0a1026}
+@media (orientation:landscape) and (max-height:520px){.at-mini{display:grid;grid-template-columns:44vw 1fr;width:100%;column-gap:18px;align-content:center}.at-mini header{grid-column:2}.at-stage{grid-column:1;grid-row:1/9;height:calc(100dvh - 64px)}}
 `;

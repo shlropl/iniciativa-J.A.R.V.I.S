@@ -10,14 +10,14 @@ import { NOTES } from '../lib/releaseNotes';
 type Props = Parameters<typeof PhoneSettings>[0];
 const settings: Props['settings'] = {
   accent: 'ultron', ears: 'browser', lang: 'en-IN', engine: 'ultron', browserVoice: '', kokoroVoice: 'bf_emma', rate: 1, model: 'ultron-free',
-  replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, background: false, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', desk: false, orb: 'neural',
+  replyStyle: 'short', callMe: 'sir', creator: '', autoListen: false, wakeWord: true, background: false, sensitivity: 3, pauseMs: 1600, bargeIn: true, look: 'orb', orb: 'neural',
 };
 const quiet: Props['updates'] = { mine: '1.0.6', update: null, step: 'none', percent: 0, error: '', open: false, close: vi.fn(), go: vi.fn(), show: vi.fn(), check: vi.fn() };
 const color = (label: string) => ({ label, c: '#f00' });
 const html = (page: SettingsPage, more: Partial<Props> = {}) =>
   renderToStaticMarkup(
     <PhoneSettings page={page} onPage={vi.fn()} settings={settings} update={vi.fn()} onReset={vi.fn()} onLook={vi.fn()}
-      accents={{ ultron: color('Ultron red'), neon: color('Neon'), arc: color('Arc'), crimson: color('Crimson'), gold: color('Gold'), emerald: color('Emerald'), violet: color('Violet') }}
+      accents={{ ultron: color('Ultron red'), deep: color('Azul escuro'), neon: color('Neon'), arc: color('Arc'), crimson: color('Crimson'), gold: color('Gold'), emerald: color('Emerald'), violet: color('Violet') }}
       pcVoices={[['bm_george', 'George'], ['bf_emma', 'Emma']]} phoneVoices={[]} link={loadLink()} linked={false} onLink={vi.fn()} onSave={vi.fn()}
       onScan={vi.fn()} onForget={vi.fn()} adhd={null} onAdhd={vi.fn()} supporter={null} onKey={vi.fn()} onSupport={vi.fn()}
       updates={quiet} {...more} />,

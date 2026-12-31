@@ -1,12 +1,13 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUp, Camera, Crosshair, GraduationCap, LayoutDashboard, MessageSquareText, Mic, Orbit, Pencil, PersonStanding, Play, Plus, RotateCw, Settings2, Square, Trash2, Tv, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type TouchEvent } from 'react';
+import { ArrowUp, Camera, ChevronDown, ChevronLeft, ChevronRight, Crosshair, FolderOpen, GraduationCap, LayoutGrid, ListChecks, MessageSquareText, Mic, Monitor, Newspaper, Orbit, Pencil, PersonStanding, Play, Plus, RotateCw, Settings2, Square, Trash2, Tv, X } from 'lucide-react';
 import { MAIN, type Chats } from '../lib/chats';
 import { onNativePhone } from '../lib/phone';
 import { allowPilot } from '../lib/pilot';
 import type { Creation } from '../lib/studio';
-import { PhoneDesk } from './PhoneDesk';
+import type { Page } from '../lib/commands';
+import { Glance, NewsPage, ToolsPage } from './PhonePages';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
 
 /**
@@ -16,7 +17,7 @@ import { lessons, unlearn, type Lesson } from '../lib/teach';
  */
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
-export type Sheet = 'chat' | 'activity' | 'pc' | 'atelie';
+export type Sheet = 'chat' | 'activity' | 'pc';
 
 const IDEAS = ['Desenha um dragão azul', 'Planeje meu dia', 'Quais são as notícias de hoje?', 'Me explique algo novo'];
 
@@ -127,12 +128,12 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   onLie: (on: boolean) => void;
   using: string; // the tool at work
   pc: ReactNode;
-  atelie: ReactNode;
+  projects: ReactNode;
+  page: Page; // projects on the left, tools on the right, news below
+  onPage: (page: Page) => void;
   sheet: Sheet | null;
   onSheet: (s: Sheet | null) => void;
   onLook: () => void;
-  desk: boolean; // the panel: widgets on both sides of the core
-  onDesk: (on: boolean) => void;
   onFile: (c: Creation) => void;
   onVision: () => void;
   onSettings: () => void;
@@ -144,8 +145,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   const native = onNativePhone(); // Pilot, lessons and the humanoid need the Android app
   const chatRef = useRef<HTMLDivElement>(null);
   const lying = useLying();
-  const desk = native && p.desk && p.look === 'orb' && !p.tv && !p.vision;
-  const wide = native && lying && !p.tv && !p.vision && !desk;
+  const wide = native && lying && !p.tv && !p.vision;
   const tab = p.sheet ?? (wide ? 'chat' : null);
   const [talked, setTalked] = useState(false); // since opening: old history isn't a headline
   useEffect(() => {
@@ -179,9 +179,9 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
           <>
             <header>
               <div className="ph-tabs" role="tablist">
-                {(native ? (['chat', 'atelie', 'activity', 'pc'] as const) : (['chat', 'activity', 'pc'] as const)).map((t) => (
+                {(['chat', 'activity', 'pc'] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Conversa', atelie: 'Ateliê', activity: 'Ações', pc: 'PC' }[t]}
+                    {{ chat: 'Conversa', activity: 'Ações', pc: 'PC' }[t]}
                   </button>
                 ))}
               </div>
@@ -197,29 +197,48 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
                 ))}
               {tab === 'activity' && p.activity}
               {tab === 'pc' && p.pc}
-              {tab === 'atelie' && p.atelie}
             </div>
           </>
   );
 
+  // Swipes: sideways for the pages, up for the news. A page goes away the way it came.
+  const from = useRef<{ x: number; y: number; top: boolean } | null>(null);
+  const down = (e: TouchEvent) => {
+    const el = e.target as HTMLElement;
+    const { clientX: x, clientY: y } = e.touches[0];
+    from.current = !native || p.tv || p.vision || p.sheet || e.touches.length > 1 || el.closest('input,textarea,select,pre,.pg-row,.at-scrim,.at-big,.ph-side') ? null : { x, y, top: (el.closest('.pg-body,.ph-head')?.scrollTop ?? 0) <= 0 };
+  };
+  const up = (e: TouchEvent) => {
+    if (!from.current) return;
+    const [dx, dy] = [e.changedTouches[0].clientX - from.current.x, e.changedTouches[0].clientY - from.current.y];
+    const way = Math.abs(dx) > 70 && Math.abs(dx) > 1.6 * Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : Math.abs(dy) > 90 && Math.abs(dy) > 1.6 * Math.abs(dx) ? (dy > 0 ? 'down' : 'up') : '';
+    const to = { home: { right: 'projects', left: 'tools', up: 'news' }, projects: { left: 'home' }, tools: { right: 'home' }, news: { down: from.current.top ? 'home' : '' } }[p.page] as Record<string, Page | ''>;
+    from.current = null;
+    if (to[way]) p.onPage(to[way] as Page);
+  };
+  const leave = (act: () => void) => () => (p.onPage('home'), act());
+  const nav = native && !p.tv && !p.vision && (
+    <nav className="ph-nav" aria-label="Páginas">
+      <button className="ph-to-left" onClick={() => p.onPage('projects')} aria-label="Projetos">{wide ? <FolderOpen size={22} /> : <ChevronLeft size={34} strokeWidth={1.5} />}</button>
+      <button className="ph-to-down" onClick={() => p.onPage('news')} aria-label="Notícias">{wide ? <Newspaper size={22} /> : <ChevronDown size={34} strokeWidth={1.5} />}</button>
+      <button className="ph-to-right" onClick={() => p.onPage('tools')} aria-label="Funções">{wide ? <LayoutGrid size={22} /> : <ChevronRight size={34} strokeWidth={1.5} />}</button>
+    </nav>
+  );
+
   return (
-    <div className={`ph ${p.vision ? 'ph-seeing' : p.tv ? 'ph-tv' : desk ? 'ph-desk' : wide ? 'ph-wide' : ''}`}>
+    <div className={`ph ${p.vision ? 'ph-seeing' : p.tv ? 'ph-tv' : wide ? 'ph-wide' : native ? 'ph-clean' : ''}`} onTouchStart={down} onTouchEnd={up}>
       <style>{CSS}</style>
       <div className="ph-aura" aria-hidden />
 
       <header className="ph-top">
-        <div className="ph-id">
-          <b>JARVIS</b>
-          <span className={p.linked ? 'on' : ''}>{p.linked ? 'Ligado ao seu PC' : native ? 'Só no celular' : 'Não ligado'}</span>
-        </div>
-        {native && (
-          // One button for the three faces: clean, panel, humanoid.
-          <button className="ph-ico" onClick={() => (p.look === 'orb' && !p.desk ? p.onDesk(true) : (p.onDesk(false), p.onLook()))} aria-label={p.look !== 'orb' ? 'Mostrar a tela limpa' : p.desk ? 'Mostrar o visual humanoide' : 'Mostrar o painel'}>
-            {p.look !== 'orb' ? <Orbit size={22} /> : p.desk ? <PersonStanding size={22} /> : <LayoutDashboard size={22} />}
-          </button>
+        {native && !p.tv ? <Glance /> : (
+          <div className="ph-id">
+            <b>JARVIS</b>
+            <span className={p.linked ? 'on' : ''}>{p.linked ? 'Ligado ao seu PC' : native ? 'Só no celular' : 'Não ligado'}</span>
+          </div>
         )}
-        {native && !p.tv && <button className="ph-ico" onClick={() => p.onLie(!lying)} aria-label={lying ? 'Deixar em pé' : 'Deixar deitado'}><RotateCw size={21} /></button>}
-        {native && <button className={`ph-ico ${p.tv ? 'on' : ''}`} onClick={p.onTv} aria-pressed={p.tv} aria-label={p.tv ? 'Sair do Modo TV' : 'Modo TV'}><Tv size={22} /></button>}
+        {wide && nav}
+        {p.tv && <button className="ph-ico on" onClick={p.onTv} aria-pressed aria-label="Sair do Modo TV"><Tv size={22} /></button>}
         {!wide && (
           <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label="Chat and activity">
             <MessageSquareText size={22} />
@@ -230,7 +249,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </button>
       </header>
 
-      {desk && <PhoneDesk onAsk={p.onAsk} onFile={p.onFile} />}
+      {native && !p.tv && !wide && !p.vision && <h1 className="ph-name">J.A.R.V.I.S.</h1>}
 
       <button className="ph-core" onClick={p.onCore} aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
         <svg viewBox="0 0 400 400" aria-hidden>
@@ -256,14 +275,14 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </div>
       )}
 
-      {!talked && !p.vision && (
+      {!talked && !p.vision && !native && (
         <div className="ph-ideas">
           <button onClick={p.onVision}><Camera size={16} aria-hidden /> Pergunte sobre o que você vê</button>
-          {native && <button onClick={p.onPilot}><Crosshair size={16} aria-hidden /> Pilot: uso o celular por você</button>}
-          {native && <button onClick={() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())}><GraduationCap size={16} aria-hidden /> Me ensine uma tarefa</button>}
           {IDEAS.map((i) => <button key={i} onClick={() => p.onAsk(i)}>{i}</button>)}
         </div>
       )}
+
+      {!wide && nav}
 
       <form className={`ph-dock ph-dock-${phase}`} onSubmit={submit}>
         <button type="button" className={`ph-ico ${p.vision ? 'on' : ''}`} onClick={p.onVision} aria-pressed={p.vision} aria-label={p.vision ? 'Close the camera' : 'Open the camera'}>
@@ -285,7 +304,23 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         )}
       </form>
 
-      {wide && <section className="ph-side" aria-label="Conversa e Ateliê">{panel}</section>}
+      {wide && <section className="ph-side" aria-label="Conversa">{panel}</section>}
+      {native && !p.vision && p.page === 'projects' && p.projects}
+      {native && !p.vision && p.page === 'news' && <NewsPage onHome={() => p.onPage('home')} />}
+      {native && !p.vision && p.page === 'tools' && (
+        <ToolsPage onHome={() => p.onPage('home')} onFile={p.onFile} onAsk={(s) => (p.onPage('home'), p.onAsk(s))} tools={[
+          { name: 'Câmera', icon: Camera, act: leave(p.onVision) },
+          { name: 'Conversa', icon: MessageSquareText, act: leave(() => p.onSheet('chat')) },
+          { name: 'Pilot, usa o celular', icon: Crosshair, act: leave(p.onPilot), on: p.pilot },
+          { name: 'Ensinar uma tarefa', icon: GraduationCap, act: leave(() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())) },
+          { name: 'Modo TV', icon: Tv, act: leave(p.onTv) },
+          { name: lying ? 'Deixar em pé' : 'Deitar a tela', icon: RotateCw, act: leave(() => p.onLie(!lying)) },
+          { name: p.look === 'orb' ? 'Visual humanoide' : 'Visual do núcleo', icon: p.look === 'orb' ? PersonStanding : Orbit, act: leave(p.onLook) },
+          { name: 'O que eu fiz', icon: ListChecks, act: leave(() => p.onSheet('activity')) },
+          { name: 'Meu PC', icon: Monitor, act: leave(() => p.onSheet('pc')) },
+          { name: 'Configurações', icon: Settings2, act: p.onSettings, dot: p.update },
+        ]} />
+      )}
       {p.sheet && !wide && (
         <div className="ph-scrim" onClick={() => p.onSheet(null)}>
           <section className="ph-sheet" role="dialog" aria-label="Chat and activity" onClick={(e) => e.stopPropagation()}>
@@ -326,7 +361,7 @@ export function PilotButton({ state, onStart }: { state: PilotCard; onStart: () 
 }
 
 const CSS = `
-.jv-phone{--text:#f0f3ff;--muted:#a9aecd;--glass:rgba(12,12,34,.62);--edge:rgba(255,255,255,.13);--warm:#5a9aff;--spring:cubic-bezier(.2,.9,.25,1.15);
+.jv-phone{--text:#f0f3ff;--muted:#a9aecd;--glass:rgba(9,13,34,.62);--edge:rgba(255,255,255,.13);--warm:#4a83ff;--spring:cubic-bezier(.2,.9,.25,1.15);
   background:#020105;font-family:"Geist Variable",Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 .jv-phone .jv-splash .jv-brand{font:300 30px/1 "Geist Variable",sans-serif;letter-spacing:.34em;margin-right:-.34em}
 .jv-phone .jv-splash .jv-sub{font-family:"Geist Variable",sans-serif}
@@ -399,8 +434,6 @@ const CSS = `
 @keyframes ph-rise{from{transform:translateY(100%)}}
 .ph-sheet>header{display:flex;align-items:center;justify-content:space-between;padding:14px 12px 10px 16px}
 .ph-tabs{display:flex;padding:4px;border-radius:28px;background:rgba(255,255,255,.07)}
-.at-start{margin:auto;display:flex;flex-direction:column;gap:12px;text-align:center;font-size:16px;line-height:1.5;color:var(--muted)}
-.at-start button{min-height:48px;padding:0 18px;border:1px solid var(--edge);border-radius:24px;background:var(--glass);color:var(--text);font:500 15px "Geist Variable",sans-serif}
 .ph-tabs button{min-height:48px;padding:0 14px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 15px "Geist Variable",sans-serif;transition:background .25s,color .25s}
 .ph-tabs button[aria-selected=true],.ph-tabs button[aria-pressed=true]{background:var(--text);color:#05051a}
 .ph-chats{flex:none;display:flex;align-items:center;gap:4px;padding:0 12px 8px 18px}
@@ -451,6 +484,15 @@ const CSS = `
 .ph-ideas::-webkit-scrollbar,.ph-head::-webkit-scrollbar,.pv-asks::-webkit-scrollbar{display:none}
 @media (max-height:640px){.ph-ideas{display:none}.ph-l{font-size:24px}} /* the keyboard is open */
 @media (orientation:landscape) and (max-height:520px){.ph-core{width:min(38vw,42dvh)}.ph-ideas{display:none}.ph-l{font-size:24px}}
+/* A tela limpa: o núcleo no meio e três setas transparentes que levam às páginas. */
+.ph-now b{font-size:27px!important;font-weight:300!important;letter-spacing:-.01em!important;font-variant-numeric:tabular-nums}.ph-now span::before{display:none}.ph-now span{white-space:pre}
+.ph-name{margin:4vh 0 0;text-align:center;font:300 26px/1 "Geist Variable",sans-serif;letter-spacing:.24em;text-indent:.24em;color:#eaf1ff;text-shadow:0 0 22px var(--acc)}
+.ph-nav button{display:grid;place-items:center;width:52px;height:72px;padding:0;border:0;background:none;color:var(--text);opacity:.42}
+.ph-clean .ph-nav{align-self:center;flex:none}
+.ph-clean .ph-to-left,.ph-clean .ph-to-right{position:fixed;top:calc(50% - 64px);z-index:1}.ph-clean .ph-to-left{left:0}.ph-clean .ph-to-right{right:0}
+.ph-clean .ph-nav .ph-to-down{width:96px;height:48px;margin-bottom:4px}
+.ph-clean:has(#ph-input:focus) .ph-name,.ph-clean:has(#ph-input:focus) .ph-nav{display:none}
+.ph-wide .ph-nav{display:flex}.ph-wide .ph-nav button{width:44px;height:48px;opacity:1}
 /* Deitado na mão: o núcleo de um lado, a conversa e a caixa de texto do outro. */
 .jv-phone .ph.ph-wide{display:grid;grid-template:auto minmax(0,1fr) auto auto/38% minmax(0,1fr);padding:10px max(env(safe-area-inset-right),14px) 8px max(env(safe-area-inset-left),14px)}
 .ph-wide .ph-top{grid-area:1/1;padding:0;gap:0}.ph-wide .ph-top .ph-ico{width:44px}
@@ -459,7 +501,7 @@ const CSS = `
 .ph-wide .ph-note{margin:6px 0 0;padding:6px 12px;font-size:13px;max-height:24vh;overflow-y:auto}
 .ph-side{grid-area:1/2/3/3;display:flex;flex-direction:column;min-height:0;margin-left:12px;border-radius:24px;background:rgba(8,8,23,.72);box-shadow:inset 0 0 0 1px var(--edge);overflow:hidden}
 .ph-side>header{flex:none;padding:8px 10px 6px}.ph-side .ph-tabs button{min-height:38px}.ph-side .ph-chats{padding:0 8px 4px 12px}.ph-side .ph-chats select{height:40px}
-.ph-side .ph-body{padding:6px 14px 12px}.ph-side .at-pic,.ph-side .at-run,.ph-side .at-code{flex:0 0 auto;height:52vh}
+.ph-side .ph-body{padding:6px 14px 12px}
 .ph-wide .ph-ideas{display:none}
 .ph-wide .ph-confirm{grid-area:3/2;padding:8px 0 0 12px}.ph-wide .ph-confirm button{height:44px}
 .ph-wide .ph-dock{grid-area:4/2;margin:8px 0 0 12px;padding:4px}.ph-wide .ph-dock input,.ph-wide .ph-go{height:46px}.ph-wide .ph-go{width:46px}
@@ -475,6 +517,6 @@ const CSS = `
 .ph-tv .ph-note{font-size:4.4vh}
 .ph-tv .ph-dock,.ph-tv .ph-ideas{display:none}
 .ph-tv .ph-confirm{grid-row:3;grid-column:2;width:auto;padding:0 0 0 3vw}
-.ph-tv .ph-sheet{height:100dvh;border-radius:0}.ph-tv .at-acts,.ph-tv .at-ask{display:none}
+.ph-tv .ph-sheet{height:100dvh;border-radius:0}
 @media (prefers-reduced-motion:reduce){.ph *,.ph *::before,.ph *::after{animation:none!important}.ph-wait{background:none;color:var(--text)}}
 `;

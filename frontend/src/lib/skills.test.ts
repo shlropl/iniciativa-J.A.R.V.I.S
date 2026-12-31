@@ -9,7 +9,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 import { askedLook } from './phone';
-import { facts, memoryCommand, HANDS_NOTE, HANDS_SAID, memoryNote, readNews, readResults, recitesHands, wants } from './skills';
+import { facts, memoryCommand, HANDS_NOTE, HANDS_SAID, memoryNote, newsItems, readNews, readResults, recitesHands, wants } from './skills';
 
 beforeEach(() => {
   const kept = new Map<string, string>();
@@ -119,4 +119,9 @@ it('says one sentence when the AI reads the note out, before any of it is spoken
   expect(full).toBe(HANDS_SAID);
   expect(askedLook(full)).toBeNull();
   expect(recitesHands('I can’t open apps from here, but Pilot can.')).toBe(false);
+});
+
+it('news page: headline apart from its paper, with date and link', () => {
+  const xml = '<rss><item><title>Time &amp; torcida - em festa - ge</title><link>https://news.google.com/rss/articles/abc?oc=5&amp;x=1</link><pubDate>Wed, 30 Dec 2026 12:00:00 GMT</pubDate><source url="https://ge.globo.com">ge</source></item><item><title>Sem link seguro - x</title><link>javascript:alert(1)</link><source url="x">x</source></item></rss>';
+  expect(newsItems(xml)).toEqual([{ title: 'Time & torcida - em festa', from: 'ge', at: Date.UTC(2026, 11, 30, 12), url: 'https://news.google.com/rss/articles/abc?oc=5&x=1' }]);
 });

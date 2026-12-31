@@ -29,7 +29,10 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
     /** The page is on screen and may make sound. */
     @Volatile var sound = false
         private set
+    /** The TV has just opened the page. */
+    @Volatile var onPage: (() -> Unit)? = null
     private var turns = 0
+    @Volatile private var fresh = false
     private var saying = 0 // the sentence the TV should be saying, 0 for silence
     private var clip: ByteArray? = null
     private var taken = false
@@ -88,10 +91,11 @@ class TvScreen(phone: InetAddress, private val tv: InetAddress, private val page
         val file = Regex("/f\\?n=(\\d{1,9})").matchEntire(path)?.groupValues?.get(1)?.toInt()
         val end = Regex("/fim\\?n=(\\d{1,9})&ok=([01])").matchEntire(path)?.groupValues
         when {
-            path == "/" -> { fetched = true; send(s, "text/html; charset=utf-8", page.toByteArray()) }
+            path == "/" -> { fetched = true; fresh = true; send(s, "text/html; charset=utf-8", page.toByteArray()) }
             now != null -> {
                 asked.countDown()
                 sound = now[2] == "1"
+                if (fresh) { fresh = false; onPage?.invoke() }
                 val answer = synchronized(lock) {
                     // Answered at once when something changed, else after a while with the same.
                     wait(20_000) { version != now[1].toInt() }

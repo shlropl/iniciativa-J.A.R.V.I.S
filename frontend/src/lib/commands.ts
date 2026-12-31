@@ -138,11 +138,17 @@ export function lieCommand(said: string): boolean | null {
   if (/^(?:(?:sair?|saia|fecha|desliga) d?o modo deitado|(?:coloca |põe )?(?:no )?modo em pé|(?:levanta|desvira) a tela|fica em pé)$/iu.test(s)) return false;
   return /^(?:(?:abre|liga|entra|coloca|põe|ativa) )?(?:o |no |em )?modo deitado$|^(?:deita|vira) a tela$|^fica deitado$/iu.test(s) || null;
 }
-/** "Abre o painel", "tela limpa": the widgets around Jarvis. Null quando é outra coisa. */
-export function deskCommand(said: string): boolean | null {
+export type Page = 'home' | 'projects' | 'news' | 'tools';
+const PAGE_WORDS: [Page, RegExp][] = [
+  ['home', /^(?:(?:volt[ae]|vai) (?:para |pra )(?:a )?)?(?:tela|interface) (?:inicial|limpa|principal)$|^fech[ae] (?:o painel|as notícias|os projetos|as funções)$/iu],
+  ['projects', /^(?:(?:abr[ae]|mostr[ae]) )(?:(?:o|os|as|meus|minhas|os meus|as minhas) )?(?:projetos|criações|ilustrações|hologramas|maquetes|ateliê)$/iu],
+  ['news', /^(?:(?:abr[ae]|mostr[ae]) )(?:o |a )?(?:(?:feed|página|tela) de notícias|minhas notícias)$/iu],
+  ['tools', /^(?:(?:abr[ae]|mostr[ae]) )(?:o |as |suas |todas as )?(?:painel|funções|ferramentas)$/iu],
+];
+/** "Abre os projetos", "tela inicial": as páginas em volta do Jarvis. Null quando é outra coisa. */
+export function pageCommand(said: string): Page | null {
   const s = said.trim().replace(FILLER, '').replace(/[.!]+$/, '');
-  if (/^(?:(?:fech[ae]|sai|tira) (?:o |do )?painel|(?:volta (?:para |pra )(?:a )?)?(?:tela|interface) limpa)$/iu.test(s)) return false;
-  return /^(?:(?:abr[ae]|mostr[ae]|lig[ae]|entra no) )?(?:o )?(?:modo )?painel(?: do jarvis)?$/iu.test(s) || null;
+  return PAGE_WORDS.find(([, r]) => r.test(s))?.[0] ?? null;
 }
 const NA_TV = '(?:na|da|a|nessa|essa) (?:minha )?(?:tv|tevê|televisão|televisor)';
 const tv = (text: string, number = 1) => (): Command => ({ action: 'tvkey', text, number });

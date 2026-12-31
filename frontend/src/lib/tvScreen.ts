@@ -5,7 +5,7 @@ export const TV_PAGE = `<!doctype html><html lang="pt-BR"><head><meta charset="u
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'">
 <style>
 *{box-sizing:border-box}html{background:#020105}html,body{margin:0;height:100%;overflow:hidden;color:#f0f3ff;font-family:Roboto,"Samsung One",sans-serif;cursor:none}
-body::after{content:"";position:fixed;z-index:-1;left:20vw;right:-20vw;bottom:-70vh;height:110vh;border-radius:50%;background:radial-gradient(closest-side,rgba(47,155,255,.5),transparent)}
+body::after{content:"";position:fixed;z-index:-1;left:20vw;right:-20vw;bottom:-70vh;height:110vh;border-radius:50%;background:radial-gradient(closest-side,rgba(31,94,255,.5),transparent)}
 header{position:fixed;top:4vh;left:4vw;right:4vw;display:flex;justify-content:space-between;font-size:3vh;letter-spacing:.26em}
 #hora{letter-spacing:0;color:#a9aecd}
 main{height:100%;display:grid;grid-template-columns:40% 1fr;align-items:center;padding:10vh 4vw 5vh}
@@ -16,7 +16,7 @@ canvas{justify-self:center;width:70vh;height:70vh;max-width:36vw;object-fit:cont
 #desenho{display:none;max-width:100%;max-height:74vh;border-radius:3vh}
 .arte #desenho{display:block}.arte #texto{display:none}
 .longe main{opacity:.35}
-#som{display:none;position:fixed;left:50%;bottom:5vh;transform:translateX(-50%);padding:2.2vh 4vh;border-radius:9vh;background:#2f9bff;color:#020105;font-size:3.8vh;font-weight:500;white-space:nowrap}
+#som{display:none;position:fixed;left:50%;bottom:5vh;transform:translateX(-50%);padding:2.2vh 4vh;border-radius:9vh;background:#1f5eff;color:#fff;font-size:3.8vh;font-weight:500;white-space:nowrap}
 </style></head><body><header><b>JARVIS</b><span id="hora"></span></header>
 <main><canvas id="nucleo" width="640" height="640"></canvas><section><p id="fase"></p><p id="texto"></p><img id="desenho" alt=""></section></main><div id="som"></div>
 <script>
@@ -61,8 +61,8 @@ for(i=0;i<900;i++){var y=1-2*(i+.5)/900,r=Math.sqrt(1-y*y),a=i*2.39996;P.push([M
 var forca=.2;
 function quadro(ms){
   var t=ms/1000,alvo={idle:.2,listening:.45,thinking:.7,speaking:1}[fase];forca+=(alvo-forca)*.05;
-  c.clearRect(0,0,640,640);c.strokeStyle='rgba(47,155,255,.35)';c.lineWidth=6;c.setLineDash([2,14]);c.lineDashOffset=-t*8;c.beginPath();c.arc(320,320,300,0,7);c.stroke();
-  var g=c.createRadialGradient(320,320,0,320,320,230);g.addColorStop(0,'rgba(47,155,255,'+(.28+forca*.3)+')');g.addColorStop(1,'rgba(47,155,255,0)');c.fillStyle=g;c.fillRect(0,0,640,640);
+  c.clearRect(0,0,640,640);c.strokeStyle='rgba(31,94,255,.35)';c.lineWidth=6;c.setLineDash([2,14]);c.lineDashOffset=-t*8;c.beginPath();c.arc(320,320,300,0,7);c.stroke();
+  var g=c.createRadialGradient(320,320,0,320,320,230);g.addColorStop(0,'rgba(31,94,255,'+(.28+forca*.3)+')');g.addColorStop(1,'rgba(31,94,255,0)');c.fillStyle=g;c.fillRect(0,0,640,640);
   var s=Math.sin(t*.4),k=Math.cos(t*.4);
   for(var n=0;n<P.length;n++){var p=P[n],w=1+forca*.16*Math.sin(p[0]*4+t*(1.5+forca*3))*Math.cos(p[1]*3-t*1.2),x=(p[0]*k-p[2]*s)*w,z=(p[0]*s+p[2]*k)*w,q=.72+z*.28;
     c.fillStyle='rgba('+Math.round(70+z*60)+','+Math.round(165+z*45)+',255,'+(.35+z*.35+forca*.2)+')';c.fillRect(320+x*185*q,320+p[1]*w*185*q,3.4*q,3.4*q)}

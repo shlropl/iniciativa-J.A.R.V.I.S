@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.29',
+    items: [
+      ['Tela limpa com três caminhos', 'Deslize ou toque nas setas: à esquerda seus projetos, à direita as funções, embaixo as notícias.'],
+      ['Projetos em quadradinhos', 'Toque num deles para ver girando, com as informações e o botão Ampliar.'],
+      ['Notícias que você segue', 'Escolha os assuntos, e só eles aparecem.'],
+      ['Som na TV sozinho', 'O celular aperta o OK por você. O azul também ficou mais escuro.'],
+    ],
+  },
+  {
     version: '1.0.28',
     items: [['Atualização automática', 'No Wi-Fi, o Jarvis baixa a versão nova sozinho e só pede para instalar. Nos dados móveis, pergunta antes.']],
   },

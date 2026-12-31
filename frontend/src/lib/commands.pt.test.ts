@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => ({}) }));
 
-import { lieCommand, deskCommand, tvModeCommand, parseCommand } from './commands';
+import { lieCommand, pageCommand, tvModeCommand, parseCommand } from './commands';
 
 const NOW = new Date(2026, 2, 1, 15, 0); // 1 March 2026, 3 pm
 const said = (s: string) => parseCommand(s, false, NOW);
@@ -76,4 +76,4 @@ it.each([['Jarvis, modo TV', true], ['abre o modo TV', true], ['entra no modo TV
 
 it.each([['Jarvis, modo deitado', true], ['deita a tela.', true], ['sai do modo deitado', false], ['modo em pé', false], ['abre o modo TV', null], ['modo', null]])('%s', (said, on) => expect(lieCommand(said)).toBe(on));
 
-it.each([['Jarvis, abre o painel', true], ['modo painel', true], ['fecha o painel', false], ['volta pra tela limpa', false], ['cria um painel de gastos', null], ['abre o YouTube', null]])('painel: %s', (said, on) => expect(deskCommand(said)).toBe(on));
+it.each([['Jarvis, abre o painel', 'tools'], ['abre os meus projetos', 'projects'], ['mostra os hologramas', 'projects'], ['abre o feed de notícias', 'news'], ['volta pra tela inicial', 'home'], ['tela limpa', 'home'], ['cria um painel de gastos', null], ['quais são as notícias', null], ['abre o YouTube', null]])('página: %s', (said, page) => expect(pageCommand(said)).toBe(page));

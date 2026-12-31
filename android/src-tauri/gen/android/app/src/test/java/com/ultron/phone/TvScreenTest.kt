@@ -25,6 +25,19 @@ class TvScreenTest {
     private val wav = ByteArray(44 + 16_000).also { it[28] = 0x80.toByte(); it[29] = 0x3e } // one second at 16000 bytes each
     private fun later(what: () -> Unit) = Thread { Thread.sleep(200); what() }.start()
 
+    @Test fun tellsOncePerPageThatTheTvOpenedIt() = TvScreen(here, here, "x", 0).use { s ->
+        var times = 0
+        s.onPage = { times++ }
+        repeat(2) {
+            URL("http://${s.address}/").readText()
+            s.show("{}")
+            URL("http://${s.address}/s?v=0&som=0").readText()
+            s.show("{}")
+            URL("http://${s.address}/s?v=0&som=0").readText()
+        }
+        assertEquals(2, times)
+    }
+
     @Test fun theTvSaysASentence() = TvScreen(here, here, "x", 0).use { s ->
         val at = "http://${s.address}"
         assertEquals(1000L, TvScreen.millis(wav))

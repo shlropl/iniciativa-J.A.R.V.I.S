@@ -27,6 +27,7 @@ import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.webkit.WebView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.tauri.annotation.Command
@@ -90,6 +91,17 @@ class ShowArgs {
     var html: String = ""
 }
 
+/** A small window over Jarvis's own page, in pixels of the screen. No html: close it. */
+@InvokeArg
+class PeekArgs {
+    var id: String = ""
+    var html: String = ""
+    var x: Int = 0
+    var y: Int = 0
+    var w: Int = 0
+    var h: Int = 0
+}
+
 @InvokeArg
 class GalleryArgs {
     var png: String = ""
@@ -117,6 +129,12 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         override fun set(key: String, value: String?) = kept.edit().putString(key, value).apply()
     }, nets = ::nets)
     private var tvScreen by TvScreen.Companion::up
+    private val peek = Peek(activity)
+
+    override fun load(webView: WebView) {
+        super.load(webView)
+        peek.under = webView
+    }
 
     /** The Wi-Fi the phone is in, and the ones it makes itself: the hotspot, and Smart View's direct link. */
     private fun nets(): List<Net> {
@@ -150,7 +168,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             try {
                 val own = tv.showScreen { host ->
                     val net = nets().firstOrNull { it.holds(host) } ?: throw TvMissing()
-                    TvScreen(net.address, InetAddress.getByName(host), a.page).also { tvScreen = it }.address
+                    TvScreen(net.address, InetAddress.getByName(host), a.page).also { tvScreen = it; it.onPage = { Thread { allowSound(it) }.start() } }.address
                 }
                 if (tvScreen!!.waitForTv(if (own) 25 else 15)) return@execute answer(true, "")
                 // The TV let us in but did not open the page: it stays there, for you to type its address.
@@ -162,6 +180,15 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
                 val where = nets().joinToString(" e ") { "${if (it.mine) "no roteador do celular" else "no Wi-Fi"} (${it.address.hostAddress})" }
                 answer(false, if (where.isEmpty()) "O celular não está em nenhuma rede com a TV." else "Não achei a TV. Procurei $where, e ${tv.answered} aparelho(s) responderam.")
             } catch (e: TvProblem) { tvScreen?.close(); tvScreen = null; answer(false, e.message!!) } catch (e: IOException) { tvScreen?.close(); tvScreen = null; answer(false, "A conexão com a TV falhou (${e.javaClass.simpleName}).") }
+        }
+    }
+
+    /** A browser only makes sound after a key press, so the phone presses OK for you. It stops once there is sound. */
+    private fun allowSound(screen: TvScreen) {
+        repeat(3) {
+            Thread.sleep(2_500)
+            if (screen.sound || tvScreen !== screen) return
+            try { tv.key("ok", 1) } catch (_: IOException) { return } // then the page still asks you
         }
     }
 
@@ -327,6 +354,13 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             showCreation(activity, a.id, a.title, a.html)
             invoke.resolve()
         }
+    }
+
+    /** Runs a creation inside a square of Jarvis's page. Resolves with a small picture of it, or "" when there is none. */
+    @Command
+    fun peek(invoke: Invoke) {
+        val a = invoke.parseArgs(PeekArgs::class.java)
+        activity.runOnUiThread { peek.show(a) { invoke.resolve(JSObject().apply { put("thumb", it) }) } }
     }
 
     /** Puts a drawing in the gallery. */
