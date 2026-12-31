@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => ({}) }));
 
-import { lieCommand, pageCommand, tvModeCommand, parseCommand } from './commands';
+import { lieCommand, pageCommand, tvPageCommand, tvModeCommand, parseCommand } from './commands';
 
 const NOW = new Date(2026, 2, 1, 15, 0); // 1 March 2026, 3 pm
 const said = (s: string) => parseCommand(s, false, NOW);
@@ -77,3 +77,10 @@ it.each([['Jarvis, modo TV', true], ['abre o modo TV', true], ['entra no modo TV
 it.each([['Jarvis, modo deitado', true], ['deita a tela.', true], ['sai do modo deitado', false], ['modo em pé', false], ['abre o modo TV', null], ['modo', null]])('%s', (said, on) => expect(lieCommand(said)).toBe(on));
 
 it.each([['Jarvis, abre o painel', 'tools'], ['abre os meus projetos', 'projects'], ['mostra os hologramas', 'projects'], ['abre o feed de notícias', 'news'], ['volta pra tela inicial', 'home'], ['tela limpa', 'home'], ['cria um painel de gastos', null], ['quais são as notícias', null], ['abre o YouTube', null]])('página: %s', (said, page) => expect(pageCommand(said)).toBe(page));
+
+it.each([
+  ['Jarvis, toca Djavan na TV', false, { play: 'Djavan' }], ['toca Racionais', false, { play: 'Racionais' }], ['coloca Love and War na televisão', false, { play: 'Love and War' }],
+  ['pausa a música', true, { act: 'pause' }], ['próxima música', true, { act: 'next' }], ['pausa a música na TV', true, { act: 'pause' }], ['para a música', true, { act: 'stop' }],
+  ['a TV é a principal', false, { main: true }], ['deixa o celular como principal', false, { main: false }],
+  ['pausa a música', false, null], ['toca Djavan no YouTube na TV', false, null], ['toca música', false, null], ['coloca um alarme às 7', false, null], ['toca a próxima música', false, null], ['coloca o HDMI 2 na TV', false, null], ['quem é Djavan', true, null],
+])('com o Jarvis na TV: %s', (said, playing, want) => expect(tvPageCommand(said, playing)).toEqual(want));

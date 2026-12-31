@@ -106,6 +106,15 @@ class TvTest {
         web.shutdown()
     }
 
+    @Test fun listsSongsWithTheirNames() {
+        val web = MockWebServer().apply {
+            enqueue(MockResponse().setBody("""{"videoRenderer":{"videoId":"abc-DEF_123","thumbnail":{},"title":{"runs":[{"text":"Di\u00e1rio \"ao vivo\""}]}}},{"videoRenderer":{"videoId":"abc-DEF_123"}},{"videoRenderer":{"videoId":"zzzzzzzzzzz","title":{"runs":[{"text":"B"}]}}}""")); enqueue(MockResponse().setBody("nada")); start()
+        }
+        val tv = Tv(memory, rest.port, remote.port, 2, youtube = web.url("").toString().trimEnd('/')) { emptyList() }
+        assertEquals(listOf("abc-DEF_123 Diário \"ao vivo\"", "zzzzzzzzzzz B"), tv.songs("x").map { "${it.id} ${it.title}" })
+        assertEquals("Não achei vídeo de x no YouTube.", problem { tv.songs("x"); "" })
+        web.shutdown()
+    }
     @Test fun opensAPageInItsBrowser() {
         assertFalse(tv().showScreen { "10.0.0.1:8080" })
         assertEquals("http://10.0.0.1:8080/", keys.poll(1, TimeUnit.SECONDS))

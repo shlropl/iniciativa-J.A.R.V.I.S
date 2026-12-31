@@ -63,6 +63,7 @@ Ficaram de fora deste repositório: a pasta `.github` (automações do projeto o
 
 ## Arquivos novos
 
+- `frontend/src/components/TvRemote.tsx`
 - `MUDANCAS.md`
 - `README-OpenUltron.md`
 - `android/src-tauri/gen/android/app/src/main/assets/jarvis.wgt`

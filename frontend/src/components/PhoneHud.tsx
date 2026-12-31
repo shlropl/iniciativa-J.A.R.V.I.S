@@ -125,6 +125,9 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   activity: ReactNode;
   tv: boolean; // big and lying down, for the TV through Smart View
   onTv: () => void;
+  tvOn: boolean; // the TV has its own page, or is being looked for
+  onTvMain?: () => void; // the TV is the second screen now: make it the main one
+  remote: ReactNode; // the TV is the main screen: this phone is its remote
   onLie: (on: boolean) => void;
   using: string; // the tool at work
   pc: ReactNode;
@@ -145,7 +148,9 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   const native = onNativePhone(); // Pilot, lessons and the humanoid need the Android app
   const chatRef = useRef<HTMLDivElement>(null);
   const lying = useLying();
-  const wide = native && lying && !p.tv && !p.vision;
+  const remote = !p.vision && p.remote;
+  const wide = native && lying && !p.tv && !p.vision && !remote;
+  const icons = wide || !!remote;
   const tab = p.sheet ?? (wide ? 'chat' : null);
   const [talked, setTalked] = useState(false); // since opening: old history isn't a headline
   useEffect(() => {
@@ -206,7 +211,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   const down = (e: TouchEvent) => {
     const el = e.target as HTMLElement;
     const { clientX: x, clientY: y } = e.touches[0];
-    from.current = !native || p.tv || p.vision || p.sheet || e.touches.length > 1 || el.closest('input,textarea,select,pre,.pg-row,.at-scrim,.at-big,.ph-side') ? null : { x, y, top: (el.closest('.pg-body,.ph-head')?.scrollTop ?? 0) <= 0 };
+    from.current = !native || p.tv || p.vision || p.sheet || e.touches.length > 1 || el.closest('input,textarea,select,pre,.pg-row,.at-scrim,.at-big,.ph-side,.tr-pad') ? null : { x, y, top: (el.closest('.pg-body,.ph-head')?.scrollTop ?? 0) <= 0 };
   };
   const up = (e: TouchEvent) => {
     if (!from.current) return;
@@ -219,14 +224,14 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   const leave = (act: () => void) => () => (p.onPage('home'), act());
   const nav = native && !p.tv && !p.vision && (
     <nav className="ph-nav" aria-label="Páginas">
-      <button className="ph-to-left" onClick={() => p.onPage('projects')} aria-label="Projetos">{wide ? <FolderOpen size={22} /> : <ChevronLeft size={34} strokeWidth={1.5} />}</button>
-      <button className="ph-to-down" onClick={() => p.onPage('news')} aria-label="Notícias">{wide ? <Newspaper size={22} /> : <ChevronDown size={34} strokeWidth={1.5} />}</button>
-      <button className="ph-to-right" onClick={() => p.onPage('tools')} aria-label="Funções">{wide ? <LayoutGrid size={22} /> : <ChevronRight size={34} strokeWidth={1.5} />}</button>
+      <button className="ph-to-left" onClick={() => p.onPage('projects')} aria-label="Projetos">{icons ? <FolderOpen size={22} /> : <ChevronLeft size={34} strokeWidth={1.5} />}</button>
+      <button className="ph-to-down" onClick={() => p.onPage('news')} aria-label="Notícias">{icons ? <Newspaper size={22} /> : <ChevronDown size={34} strokeWidth={1.5} />}</button>
+      <button className="ph-to-right" onClick={() => p.onPage('tools')} aria-label="Funções">{icons ? <LayoutGrid size={22} /> : <ChevronRight size={34} strokeWidth={1.5} />}</button>
     </nav>
   );
 
   return (
-    <div className={`ph ${p.vision ? 'ph-seeing' : p.tv ? 'ph-tv' : wide ? 'ph-wide' : native ? 'ph-clean' : ''}`} onTouchStart={down} onTouchEnd={up}>
+    <div className={`ph ${p.vision ? 'ph-seeing' : p.tv ? 'ph-tv' : remote ? 'ph-remote' : wide ? 'ph-wide' : native ? 'ph-clean' : ''}`} onTouchStart={down} onTouchEnd={up}>
       <style>{CSS}</style>
       <div className="ph-aura" aria-hidden />
 
@@ -237,9 +242,9 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
             <span className={p.linked ? 'on' : ''}>{p.linked ? 'Ligado ao seu PC' : native ? 'Só no celular' : 'Não ligado'}</span>
           </div>
         )}
-        {wide && nav}
-        {p.tv && <button className="ph-ico on" onClick={p.onTv} aria-pressed aria-label="Sair do Modo TV"><Tv size={22} /></button>}
-        {!wide && (
+        {icons && nav}
+        {(p.tv || remote) && <button className="ph-ico on" onClick={p.onTv} aria-pressed aria-label="Sair do Modo TV"><Tv size={22} /></button>}
+        {!icons && (
           <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label="Chat and activity">
             <MessageSquareText size={22} />
           </button>
@@ -249,7 +254,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </button>
       </header>
 
-      {native && !p.tv && !wide && !p.vision && <h1 className="ph-name">J.A.R.V.I.S.</h1>}
+      {native && !p.tv && !icons && !p.vision && <h1 className="ph-name">J.A.R.V.I.S.</h1>}
 
       <button className="ph-core" onClick={p.onCore} aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
         <svg viewBox="0 0 400 400" aria-hidden>
@@ -268,6 +273,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </section>
       )}
 
+      {remote}
+
       {p.confirm && !p.vision && (
         <div className="ph-confirm">
           <button className="on" onClick={() => p.onAsk('Sim')}>Enviar</button>
@@ -282,7 +289,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </div>
       )}
 
-      {!wide && nav}
+      {!icons && nav}
 
       <form className={`ph-dock ph-dock-${phase}`} onSubmit={submit}>
         <button type="button" className={`ph-ico ${p.vision ? 'on' : ''}`} onClick={p.onVision} aria-pressed={p.vision} aria-label={p.vision ? 'Close the camera' : 'Open the camera'}>
@@ -313,7 +320,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
           { name: 'Conversa', icon: MessageSquareText, act: leave(() => p.onSheet('chat')) },
           { name: 'Pilot, usa o celular', icon: Crosshair, act: leave(p.onPilot), on: p.pilot },
           { name: 'Ensinar uma tarefa', icon: GraduationCap, act: leave(() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())) },
-          { name: 'Modo TV', icon: Tv, act: leave(p.onTv) },
+          { name: p.tvOn ? 'Sair do Modo TV' : 'Modo TV', icon: Tv, act: leave(p.onTv), on: p.tvOn },
+          ...(p.onTvMain ? [{ name: 'TV como principal', icon: Monitor, act: leave(p.onTvMain) }] : []),
           { name: lying ? 'Deixar em pé' : 'Deitar a tela', icon: RotateCw, act: leave(() => p.onLie(!lying)) },
           { name: p.look === 'orb' ? 'Visual humanoide' : 'Visual do núcleo', icon: p.look === 'orb' ? PersonStanding : Orbit, act: leave(p.onLook) },
           { name: 'O que eu fiz', icon: ListChecks, act: leave(() => p.onSheet('activity')) },

@@ -20,8 +20,9 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
-import { TV_PAGE, type OnTv, type TvWidgets } from '../lib/tvScreen';
+import { TV_PAGE, type OnTv, type TvMusic, type TvWidgets } from '../lib/tvScreen';
 import { TvFeed } from '../components/PhonePages';
+import { TvRemote, point } from '../components/TvRemote';
 import { agentNote, newJob, work } from '../lib/agent';
 import { Atelie } from '../components/Atelie';
 import { create, drop, keep, parseWish, picture, readStudio, type Creation, type Wish } from '../lib/studio';
@@ -34,7 +35,7 @@ import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { Tip } from '../components/Tip';
 import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
-import { parseCommand, runCommand, tvModeCommand, pageCommand, lieCommand, type Page } from '../lib/commands';
+import { parseCommand, runCommand, tvModeCommand, tvPageCommand, pageCommand, lieCommand, type Page } from '../lib/commands';
 import { dropReply, noticeCommand, replyWaits } from '../lib/notices';
 import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
@@ -106,6 +107,8 @@ export type Settings = {
   sensitivity: number; // 1 (noisy room) .. 5 (quiet room)
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while Ultron speaks interrupts it
+  tvMain: boolean; // Modo TV: the TV is the main screen and the phone its remote, or the other way round
+  tvLayout: string; // where you left the TV's widgets, '' = as they come
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
 };
@@ -128,6 +131,8 @@ const DEFAULTS: Settings = {
   sensitivity: 3,
   pauseMs: 1600,
   bargeIn: true,
+  tvMain: true,
+  tvLayout: '',
   look: 'orb',
   orb: 'neural',
 };
@@ -356,9 +361,13 @@ export function UltronPage() {
   const [project, setProject] = useState(''); // the one open in its little window
   const goPage = useCallback((to: Page) => (setProject(''), setPage(to)), []);
   const [studio, setStudio] = useState<Creation[]>(readStudio);
-  const [tv, setTv] = useState(false); // Modo TV
+  const [tvOn, setTvOn] = useState(false); // Modo TV, from the moment you ask
+  const [tv, setTv] = useState(false); // the TV mirrors the phone: this screen lies down, big
+  const [tvMusic, setTvMusic] = useState<TvMusic | null>(null); // the TV plays this by itself
   const [onTv, setOnTv] = useState(false); // the TV's own browser shows Jarvis
   const [widgets, setWidgets] = useState<TvWidgets>({}); // on the TV's first screen
+  const widgetsRef = useRef(widgets);
+  widgetsRef.current = widgets;
   const [using, setUsing] = useState(''); // the tool at work
   const [acts, setActs] = useState<{ ts: number; tool: string; result: string }[]>([]); // what the phone did, newest first
   const [making, setMaking] = useState<number | null>(null); // letters so far, while the AI creates
@@ -1103,19 +1112,24 @@ export function UltronPage() {
     void invoke('plugin:ultroncommand|lie', { on }).catch((e) => say({ role: 'system', text: errorText(e) }));
   }, [say]);
   const tvMode = useCallback((on: boolean) => {
-    setTv(on);
+    setTvOn(on);
+    setTv(false);
+    setTvMusic(null);
     setSheet(null);
     goPage('home');
     setOnTv(false);
     const mode = ++tvRunRef.current;
     void (async () => {
-      await invoke('plugin:ultroncommand|tvmode', { on });
+      if (!on) await invoke('plugin:ultroncommand|tvmode', { on });
       if (on) say({ role: 'system', text: 'Procurando a TV. Se aparecer um aviso nela, escolha Permitir.' });
       if (!on && lieRef.current) lie(true); // as it was before the TV
       const { shown, why, address } = await invoke<{ shown: boolean; why: string; address: string }>('plugin:ultroncommand|tvscreen', { on, page: on ? TV_PAGE : '' });
       if (!on || mode !== tvRunRef.current) return;
+      const mirror = !address; // no page of its own on the TV: it shows this phone's screen
+      setTv(mirror);
+      await invoke('plugin:ultroncommand|tvmode', { on: mirror, awake: true });
       say({ role: 'system', text: shown ? 'Estou na TV. O som sai por lá em alguns segundos.' : address ? `${why} Nela, abra o app Internet e digite tudo, com o http: http://${address}` : why || 'Não achei a TV na rede. Escolha a sua no Smart View.' });
-      if (shown) setOnTv(true);
+      if (shown) setOnTv(!mirror);
       else if (address) {
         const came = await invoke<{ shown: boolean }>('plugin:ultroncommand|tvwait');
         if (mode !== tvRunRef.current) return;
@@ -1125,6 +1139,20 @@ export function UltronPage() {
       else await invoke('plugin:ultroncommand|smartview').catch((e) => say({ role: 'system', text: `${why} ${errorText(e)}` })); // the reason stays on the screen
     })().catch((e) => say({ role: 'system', text: errorText(e) }));
   }, [lie, say, goPage]);
+
+  /** Finds it on YouTube and plays it on the TV, in Jarvis's page. The phone's own music makes way. */
+  const playOnTv = useCallback(async (wanted: string) => {
+    try {
+      const { songs } = await invoke<{ songs: TvMusic['songs'] }>('plugin:ultroncommand|tvmusic', { text: wanted });
+      setTvMusic({ n: Date.now(), songs });
+      if (widgetsRef.current.song?.playing) await invoke('plugin:ultronnotice|media', { act: 'pause', to: 0, have: '' });
+      say({ role: 'system', text: `Na TV: ${songs[0].title}` });
+    } catch (e) {
+      say({ role: 'system', text: errorText(e) });
+    }
+  }, [say]);
+  const tvPlayRef = useRef({ onTv: false, playing: false });
+  tvPlayRef.current = { onTv, playing: !!tvMusic };
 
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
@@ -1183,6 +1211,15 @@ export function UltronPage() {
       if (to) {
         setSheet(null);
         goPage(to);
+        abortRef.current = null;
+        return resume();
+      }
+      const there = tvPlayRef.current.onTv ? tvPageCommand(text, tvPlayRef.current.playing) : null;
+      if (there) {
+        if ('main' in there) update({ tvMain: there.main });
+        else if ('play' in there) void playOnTv(there.play);
+        else if (there.act === 'stop') setTvMusic(null);
+        else void point({ a: there.act }).catch((e) => say({ role: 'system', text: errorText(e) }));
         abortRef.current = null;
         return resume();
       }
@@ -1767,13 +1804,29 @@ export function UltronPage() {
   const tvText = heardLive || (phase === 'thinking' ? using || asked : replied);
   useEffect(() => {
     if (!onTv) return;
-    const now: OnTv = { phase, text: tvText, ...(art && { picture: picture(art), title: art.title }), widgets };
+    const now: OnTv = { phase, text: tvText, ...(art && { picture: picture(art), title: art.title }), widgets, main: settings.tvMain, layout: settings.tvLayout, ...(tvMusic && { music: tvMusic }) };
     void invoke('plugin:ultroncommand|tvshow', { state: JSON.stringify(now) }).catch(() => undefined);
-  }, [onTv, phase, tvText, art, widgets]);
+  }, [onTv, phase, tvText, art, widgets, tvMusic, settings.tvMain, settings.tvLayout]);
+  // What you did on the TV itself, with its remote (TvScreen.kt).
+  const toTv = useCallback(() => {
+    const s = widgetsRef.current.song;
+    if (s?.title) void playOnTv([s.title, s.artist].filter(Boolean).join(' '));
+  }, [playOnTv]);
+  useEffect(() => {
+    const media = (e: Event) => {
+      const act = (e as CustomEvent<string>).detail;
+      if (act === 'stop') setTvMusic(null);
+      if (act === 'here') toTv();
+    };
+    const layout = (e: Event) => update({ tvLayout: (e as CustomEvent<string>).detail });
+    window.addEventListener('jarvis-media', media);
+    window.addEventListener('jarvis-layout', layout);
+    return () => (window.removeEventListener('jarvis-media', media), window.removeEventListener('jarvis-layout', layout));
+  }, [toTv, update]);
 
   const tapTv = () => {
-    tvMode(!tv);
-    if (!tv && phaseRef.current === 'idle') onCore(); // from the sofa you talk, you don't tap
+    tvMode(!tvOn);
+    if (!tvOn && phaseRef.current === 'idle') onCore(); // from the sofa you talk, you don't tap
   };
 
   // In the background only a running conversation goes on, and only with the wake word: other talk is not for the AI.
@@ -1878,7 +1931,7 @@ export function UltronPage() {
   const showNews = !!news && quiet && !updates.open;
   const closeNews = () => (notesSeen(updates.mine), setNews(null));
   const goSettings = (page: SettingsPage | null) => (page ? setSettingsPage(page) : setShowSettings(false));
-  useBack(onPhone() && (tv || updates.open || showNews || !!pilotCard || !!support || vision || !!sheet || page !== 'home' || showSettings || scan || !!setup), () =>
+  useBack(onPhone() && (tv || (onTv && settings.tvMain) || updates.open || showNews || !!pilotCard || !!support || vision || !!sheet || page !== 'home' || showSettings || scan || !!setup), () =>
     updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : vision ? setVision(false) : project ? setProject('') : page !== 'home' ? goPage('home') : tvMode(false),
   );
 
@@ -2250,6 +2303,12 @@ export function UltronPage() {
           orb={<canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           tv={tv}
           onTv={tapTv}
+          tvOn={tvOn}
+          onTvMain={onTv && !settings.tvMain ? () => update({ tvMain: true }) : undefined}
+          remote={onTv && settings.tvMain && (
+            <TvRemote main playing={!!tvMusic} onPhone={widgets.song?.state === 'ready' ? widgets.song.title ?? '' : ''} onMain={(tvMain) => update({ tvMain })}
+              onPlay={(s) => void playOnTv(s)} onHere={toTv} onTidy={() => update({ tvLayout: '' })} />
+          )}
           onLie={lie}
           using={using}
           activity={

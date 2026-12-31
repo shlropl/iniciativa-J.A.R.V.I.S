@@ -113,6 +113,7 @@ export function TvFeed({ onChange }: { onChange: (w: TvWidgets) => void }) {
   useEffect(() => {
     const press = (e: Event) => {
       const act = (e as CustomEvent<string>).detail;
+      if (act === 'here' || act === 'stop') return; // about the TV's own player: UltronPage
       void music(act === 'toggle' ? (song.current?.playing ? 'pause' : 'play') : act).then(() => setTimeout(() => void music(), 400)).catch(() => undefined);
     };
     window.addEventListener('jarvis-media', press);

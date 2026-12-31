@@ -84,6 +84,27 @@ class Tv(
         return said
     }
 
+    private var kept: Pair<String, WebSocket>? = null
+    @Volatile private var used = 0L
+    private val idle by lazy { java.util.Timer(true) }
+
+    /** One key from the phone's remote: the connection stays for a minute, so the next one is quick. */
+    fun tap(name: String): String {
+        val (code, said) = KEYS[name] ?: throw TvProblem("Não conheço esse botão da TV.")
+        used = System.nanoTime()
+        if (synchronized(this) { kept }?.let { it.first == memory["host"] && it.second.send(click(code)) } != true)
+            send(find() ?: throw TvMissing(), listOf(click(code)), keep = true)
+        return said
+    }
+
+    private fun drop(socket: WebSocket) = synchronized(this) { if (kept?.second === socket) kept = null }
+    private fun keepOpen(host: String, socket: WebSocket) {
+        synchronized(this) { kept?.second?.close(1000, null); kept = host to socket }
+        idle.schedule(object : java.util.TimerTask() {
+            override fun run() { if (System.nanoTime() - used > 60_000_000_000) { cancel(); drop(socket); socket.close(1000, null) } }
+        }, 20_000, 20_000)
+    }
+
     fun channel(number: Int): String {
         if (number !in 1..9999) throw TvProblem("Esse canal não existe.")
         send(find() ?: throw TvMissing(), number.toString().map { click("KEY_$it") } + click("KEY_ENTER"))
@@ -104,14 +125,25 @@ class Tv(
         return "Mandei o texto. Ele só aparece se o teclado da Samsung estiver aberto na TV."
     }
 
-    /** Plays the first video YouTube finds, in the TV's YouTube app (DIAL, the way casting starts it). */
-    fun video(wanted: String): String {
-        val host = find() ?: throw TvMissing()
+    class Song(val id: String, val title: String)
+
+    /** The videos YouTube finds, in its order. */
+    fun songs(wanted: String): List<Song> {
         val page = try {
             http.newCall(Request.Builder().url("$youtube/results?search_query=${URLEncoder.encode(wanted, "UTF-8")}").header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36").header("Accept-Language", "pt-BR").build())
                 .execute().use { if (it.isSuccessful) it.body!!.string() else throw TvProblem("O YouTube não respondeu à busca (${it.code}).") }
-        } catch (_: IOException) { throw TvProblem("Não consegui procurar no YouTube. Veja a internet do celular.") }
-        val id = Regex("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").find(page)?.groupValues?.get(1) ?: throw TvProblem("Não achei vídeo de $wanted no YouTube.")
+        } catch (e: TvProblem) { throw e } catch (_: IOException) { throw TvProblem("Não consegui procurar no YouTube. Veja a internet do celular.") }
+        return page.split("\"videoRenderer\":{\"videoId\":\"").drop(1).mapNotNull { part ->
+            val id = part.take(11).takeIf { it.matches(Regex("[\\w-]{11}")) } ?: return@mapNotNull null
+            val title = Regex("\"title\":\\{\"runs\":\\[\\{\"text\":(\"(?:[^\"\\\\]|\\\\.)*\")").find(part)?.let { JSONObject("{\"t\":${it.groupValues[1]}}").getString("t") }
+            Song(id, title ?: wanted)
+        }.distinctBy { it.id }.ifEmpty { throw TvProblem("Não achei vídeo de $wanted no YouTube.") }
+    }
+
+    /** Plays the first video YouTube finds, in the TV's YouTube app (DIAL, the way casting starts it). */
+    fun video(wanted: String): String {
+        val host = find() ?: throw TvMissing()
+        val id = songs(wanted)[0].id
         val code = try {
             http.newCall(Request.Builder().url("http://$host:$dialPort/ws/apps/YouTube").post("v=$id".toRequestBody()).build()).execute().use { it.code }
         } catch (e: IOException) { throw TvProblem("A TV não atendeu ao pedido do vídeo (${e.message}).") }
@@ -239,7 +271,7 @@ class Tv(
 
     private fun click(code: String) = """{"method":"ms.remote.control","params":{"Cmd":"Click","DataOfCmd":"$code","Option":"false","TypeOfRemote":"SendRemoteKey"}}"""
 
-    private fun send(host: String, messages: List<String>) {
+    private fun send(host: String, messages: List<String>, keep: Boolean = false) {
         val done = CompletableFuture<Unit>()
         var seen: String? = null
         // The TV signs its own certificate, so no authority can vouch for it: the first one seen is kept, and only that one is accepted later.
@@ -271,19 +303,20 @@ class Tv(
                     }
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    drop(webSocket)
                     val changed = generateSequence(t) { it.cause }.any { it.message == CHANGED }
                     done.completeExceptionally(TvProblem(if (changed) CHANGED else "A TV não aceitou a conexão."))
                 }
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { done.completeExceptionally(TvProblem(REFUSED)) }
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { drop(webSocket); webSocket.close(1000, null); done.completeExceptionally(TvProblem(REFUSED)) }
             },
         )
         try {
             done.get(allowSeconds, TimeUnit.SECONDS)
             for (m in messages) {
                 socket.send(m)
-                Thread.sleep(200)
+                if (!keep) Thread.sleep(200)
             }
-            socket.close(1000, null)
+            if (keep) keepOpen(host, socket) else socket.close(1000, null)
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         } catch (_: TimeoutException) {

@@ -216,7 +216,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             choose(t, Locale.forLanguageTag(args.lang), args.male)
             t.setSpeechRate(args.rate.coerceIn(0.5f, 2f))
             sentences[id] = args to using
-            val screen = if (tv) TvScreen.up?.takeIf { it.sound } else null
+            val screen = if (tv) TvScreen.up?.takeIf { it.sound && it.speaks } else null
             if (screen != null) recorded[id] = screen
             val started = if (screen != null) t.synthesizeToFile(args.text, null, file(id), id) else t.speak(args.text, TextToSpeech.QUEUE_ADD, null, id)
             if (started != TextToSpeech.SUCCESS) failed(id)

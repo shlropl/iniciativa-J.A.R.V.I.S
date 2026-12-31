@@ -16,7 +16,8 @@ class MainActivity : TauriActivity() {
     page = webView
     BackgroundService.onStop = { webView.evaluateJavascript("window.dispatchEvent(new Event('jarvis-stop'))", null) }
     TvScreen.onOk = { runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new Event('jarvis-ok'))", null) } }
-    // One of three fixed words (TvScreen.kt), never text from the TV.
+    // One of a few fixed words, or places like "mus:69,9;" (TvScreen.kt checks both): never text from the TV.
+    TvScreen.onLayout = { at -> runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jarvis-layout',{detail:'$at'}))", null) } }
     TvScreen.onMedia = { act -> runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jarvis-media',{detail:'$act'}))", null) } }
   }
 
@@ -36,6 +37,7 @@ class MainActivity : TauriActivity() {
     BackgroundService.onStop = null
     TvScreen.onOk = null
     TvScreen.onMedia = null
+    TvScreen.onLayout = null
     BackgroundService.set(this, false)
     super.onDestroy()
   }

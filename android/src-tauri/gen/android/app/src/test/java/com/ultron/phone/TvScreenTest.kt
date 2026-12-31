@@ -60,6 +60,31 @@ class TvScreenTest {
             assertEquals(listOf("next"), got)
         } finally { TvScreen.onMedia = null }
     }
+    @Test fun thePhonesPointerReachesThePageAtOnce() = TvScreen(here, here, "x", 0).use { s ->
+        val at = "http://${s.address}"
+        s.control("""{"a":"old"}""")
+        assertFalse(s.here)
+        assertEquals("""{"n":1,"c":[]}""", get("$at/c?n=-1").second) // a new page does not repeat old moves
+        assertTrue(s.here)
+        later { s.control("""{"m":[1,2]}"""); s.control("""{"a":"click"}""") }
+        val start = System.nanoTime()
+        var n = 1
+        var got = ""
+        while (n < 3) get("$at/c?n=$n").second.let { got += it; n = Regex("\"n\":(\\d+)").find(it)!!.groupValues[1].toInt() }
+        assertTrue(got.contains("""{"m":[1,2]}""") && got.contains("""{"a":"click"}""") && System.nanoTime() - start < 2_000_000_000)
+        get("$at/c?n=-2"); assertFalse(s.here)
+    }
+    @Test fun keepsWhereYouLeftTheWidgetsAndNothingElse() = TvScreen(here, here, "x", 0).use { s ->
+        val got = mutableListOf<String>()
+        TvScreen.onLayout = { got += it }
+        fun put(l: String, own: Boolean) = runCatching { (URL("http://${s.address}/w?l=$l").openConnection() as HttpURLConnection).run { if (own) setRequestProperty("X-Jarvis", "1"); responseCode } }.getOrDefault(0)
+        try {
+            assertEquals(200, put("mus:69,9;rel:4,26;", true))
+            put("mus:1,1;", false)
+            assertEquals(404, put("mus:1,1;');alert(1)//", true))
+            assertEquals(listOf("mus:69,9;rel:4,26;"), got)
+        } finally { TvScreen.onLayout = null }
+    }
     @Test fun aSilentTvIsLeftForThePhone() = TvScreen(here, here, "x", 0).use { s ->
         val start = System.nanoTime()
         assertFalse(s.voice(wav))

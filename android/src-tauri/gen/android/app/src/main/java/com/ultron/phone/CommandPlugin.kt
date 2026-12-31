@@ -34,6 +34,7 @@ import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.IOException
@@ -71,6 +72,7 @@ class PageArgs {
 @InvokeArg
 class BackgroundArgs {
     var on: Boolean = false
+    var awake: Boolean = false // the screen stays on, without lying down
 }
 
 @InvokeArg
@@ -212,8 +214,30 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     /** What the TV's page shows now. */
     @Command
     fun tvshow(invoke: Invoke) {
-        tvScreen?.show(JSONObject(invoke.parseArgs(TvShowArgs::class.java).state).toString())
+        val now = JSONObject(invoke.parseArgs(TvShowArgs::class.java).state)
+        tvScreen?.speaks = now.optBoolean("main", true)
+        tvScreen?.show(now.toString())
         invoke.resolve()
+    }
+
+    /** The phone as the TV's mouse, inside Jarvis's page. here=false: another app is on the TV, so only its keys work. */
+    @Command
+    fun tvpoint(invoke: Invoke) {
+        tvScreen?.control(JSONObject(invoke.parseArgs(TvShowArgs::class.java).state).toString())
+        invoke.resolve(JSObject().apply { put("here", tvScreen?.here == true) })
+    }
+
+    /** What YouTube finds, for the player in Jarvis's page on the TV. */
+    @Command
+    fun tvmusic(invoke: Invoke) {
+        val wanted = invoke.parseArgs(CommandArgs::class.java).text
+        reading.execute {
+            try {
+                val songs = JSArray()
+                tv.songs(wanted).take(20).forEach { songs.put(JSObject().apply { put("id", it.id); put("title", it.title) }) }
+                invoke.resolve(JSObject().apply { put("songs", songs) })
+            } catch (e: TvProblem) { invoke.reject(e.message) }
+        }
     }
 
     override fun onDestroy() {
@@ -231,7 +255,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     private fun onTv(a: CommandArgs): String {
         askLocalNetwork()?.let { return it }
         return try {
-            when (a.action) { "tvopen" -> tv.open(a.text); "tvkey" -> tv.key(a.text, a.number); "tvchannel" -> tv.channel(a.number); "tvhdmi" -> tv.hdmi(a.number); "tvwrite" -> tv.write(a.text); "tvvideo" -> tv.video(a.text); "tvon" -> tv.on(); "tvuse" -> tv.use(a.text); "tvinstall" -> tv.install(activity.assets.open("jarvis.wgt").use { it.readBytes() }); else -> tv.off() }
+            when (a.action) { "tvopen" -> tv.open(a.text); "tvkey" -> tv.key(a.text, a.number); "tvpress" -> tv.tap(a.text); "tvchannel" -> tv.channel(a.number); "tvhdmi" -> tv.hdmi(a.number); "tvwrite" -> tv.write(a.text); "tvvideo" -> tv.video(a.text); "tvon" -> tv.on(); "tvuse" -> tv.use(a.text); "tvinstall" -> tv.install(activity.assets.open("jarvis.wgt").use { it.readBytes() }); else -> tv.off() }
         } catch (_: TvMissing) {
             // Mirrored by Smart View, the TV shows and plays what the phone does.
             val here = if (!mirrored) null else when (a.action) { "tvopen" -> "open"; "tvkey" -> a.text.takeIf { it in setOf("louder", "quieter", "pause", "play") }; else -> null }
@@ -270,11 +294,12 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     /** Modo TV: the screen lies down, fills and stays on. */
     @Command
     fun tvmode(invoke: Invoke) {
-        val on = invoke.parseArgs(BackgroundArgs::class.java).on
+        val a = invoke.parseArgs(BackgroundArgs::class.java)
+        val on = a.on
         activity.runOnUiThread {
             val window = activity.window
             activity.requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (on || a.awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             WindowInsetsControllerCompat(window, window.decorView).apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (on) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())

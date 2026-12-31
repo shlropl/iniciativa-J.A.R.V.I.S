@@ -150,6 +150,28 @@ export function pageCommand(said: string): Page | null {
   const s = said.trim().replace(FILLER, '').replace(/[.!]+$/, '');
   return PAGE_WORDS.find(([, r]) => r.test(s))?.[0] ?? null;
 }
+/** With Jarvis on the TV: "toca Djavan na TV", "pausa a música", "a TV é a principal". Null quando é outra coisa. */
+export function tvPageCommand(said: string, playing: boolean): { play: string } | { act: string } | { main: boolean } | null {
+  const s = said.trim().replace(FILLER, '').replace(/[.!]+$/, '');
+  const main = s.match(/^(?:(?:deixa|coloca|põe|bota) )?(?:a |o )?(tv|tevê|televisão|celular) (?:(?:é|como|de) )?(?:a |o )?(?:tela )?principal$/iu);
+  if (main) return { main: main[1].toLowerCase() !== 'celular' };
+  if (playing) {
+    const acts: [string, RegExp][] = [
+      ['pause', /^paus[ae](?: (?:a |o )?(?:música|vídeo|som))?$/iu],
+      ['play', /^continu[ae](?: (?:a |o )?(?:música|vídeo))?$/iu],
+      ['next', /^(?:toca |passa |pula |vai (?:para|pra) )?(?:a |essa |de )?(?:próxima(?: música)?|música)$/iu],
+      ['previous', /^(?:toca |volta (?:para |pra )?)?(?:a )?música anterior$/iu],
+      ['stop', /^(?:para|pare|tira|desliga) (?:a |essa )?música$/iu],
+    ];
+    const bare = s.replace(new RegExp(` ${NA_TV}$`, 'iu'), '');
+    const act = acts.find(([, r]) => r.test(bare))?.[0];
+    if (act) return { act };
+  }
+  const m = s.match(new RegExp(`^(?:toca|toque|tocar|coloca|coloque|põe|bota) (?:a música |o som |uma música )?(?:d[aeo] )?(.{2,80}?)( ${NA_TV})?$`, 'iu'));
+  if (!m || /\b(?:youtube|spotify|netflix|celular|hdmi|canal|volume|alarme|timer|modo|lanterna)\b/iu.test(m[1])) return null;
+  // Without "na TV", only "toca": "coloca" can be about anything.
+  return (m[2] || /^to[cq]/iu.test(s)) && !/^(?:uma |a )?(?:música|próxima.*)$/iu.test(m[1]) ? { play: m[1].trim() } : null;
+}
 const NA_TV = '(?:na|da|a|nessa|essa) (?:minha )?(?:tv|tevê|televisão|televisor)';
 const tv = (text: string, number = 1) => (): Command => ({ action: 'tvkey', text, number });
 /** A Samsung TV on the same Wi-Fi (Tv.kt). */

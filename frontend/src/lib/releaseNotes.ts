@@ -6,6 +6,15 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.31',
+    items: [
+      ['Música na própria TV', 'Diga “toca Djavan na TV”: ela toca sozinha, no player do YouTube, com os widgets em volta.'],
+      ['Celular vira mouse e teclado', 'No Modo TV, deslize para mover o ponteiro e toque para clicar. As setas do controle também movem.'],
+      ['Widgets onde você quiser', 'Clique num widget, leve para o lugar e clique de novo.'],
+      ['Tela principal: TV ou celular', 'Você escolhe quem manda, e a outra vira a segunda tela.'],
+    ],
+  },
+  {
     version: '1.0.30',
     items: [['Widgets na TV', 'A tela inicial da TV mostra a música do celular com a capa, a hora, o tempo e as suas notícias. As setas do controle trocam de música.']],
   },
