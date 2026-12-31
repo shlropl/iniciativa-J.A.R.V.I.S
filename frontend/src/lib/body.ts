@@ -122,6 +122,10 @@ export function paint(g: CanvasRenderingContext2D, marks: Mark[], at: (d: Dot) =
     for (const [x, y] of p) (g.moveTo(x + r, y), g.arc(x, y, r, 0, 7));
     g.fill();
     g.globalAlpha = 1;
+  }
+  // The words last: no line crosses them.
+  for (const m of marks) {
+    const p = m.dots.map(at);
     const xs = p.map((q) => q[0]);
     const low = Math.max(...p.map((q) => q[1]));
     g.textBaseline = 'middle';
