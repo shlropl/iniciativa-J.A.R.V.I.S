@@ -31,7 +31,7 @@ fn main() {
                 ]),
             )
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt", "learn", "replay", "lessons", "unlearn"]))
-            .plugin("ultroncommand", plugin(&["run", "lookup", "show", "peek", "gallery", "background", "notices", "page", "tvmode", "tvscreen", "tvshow", "tvpoint", "tvmusic", "tvaim", "tvfile", "tvframe", "roomscan", "smartview", "tvwait", "lie"]))
+            .plugin("ultroncommand", plugin(&["run", "lookup", "show", "peek", "gallery", "background", "notices", "page", "tvmode", "tvscreen", "tvshow", "tvpoint", "tvmusic", "tvaim", "tvfile", "tvframe", "roomscan", "radar", "smartview", "tvwait", "lie"]))
             .plugin("ultronnotice", plugin(&["list", "allow", "reply", "media"]))
             .plugin("ultronupdate", plugin(&["state", "get", "install"])),
     )

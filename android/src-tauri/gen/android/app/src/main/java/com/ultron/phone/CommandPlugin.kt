@@ -238,6 +238,23 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** The room measured live: its triangles, {unable} when this phone cannot measure, or {} when you left. */
+    private var field: Field? = null
+
+    /** The Radar's senses on or off: magnetic field, tilt and light, none of which needs a permission. */
+    @Command
+    fun radar(invoke: Invoke) {
+        val on = invoke.parseArgs(BackgroundArgs::class.java).on
+        activity.runOnUiThread {
+            field?.stop()
+            field = null
+            if (!on) return@runOnUiThread invoke.resolve(JSObject().apply { put("on", false) })
+            val f = Field(activity)
+            if (!f.start()) return@runOnUiThread invoke.reject("Este celular não tem bússola.")
+            field = f
+            invoke.resolve(JSObject().apply { put("on", true) })
+        }
+    }
+
     @Command
     fun roomscan(invoke: Invoke) {
         activity.runOnUiThread {

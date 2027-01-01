@@ -21,6 +21,8 @@ class MainActivity : TauriActivity() {
     TvScreen.onBoard = { op -> runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jarvis-board',{detail:${org.json.JSONObject.quote(op)}}))", null) } }
     TvScreen.onLayout = { at -> runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jarvis-layout',{detail:'$at'}))", null) } }
     TvScreen.onMedia = { act -> runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jarvis-media',{detail:'$act'}))", null) } }
+    // The Radar's senses (Field.kt): a small JSON reading, re-quoted as one string.
+    Field.onRead = { r -> runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jarvis-field',{detail:${'$'}{org.json.JSONObject.quote(r)}}))", null) } }
   }
 
   // Tauri pauses the page when you leave the app: a conversation in the background goes on.
@@ -41,6 +43,7 @@ class MainActivity : TauriActivity() {
     TvScreen.onMedia = null
     TvScreen.onLayout = null
     TvScreen.onBoard = null
+    Field.onRead = null
     BackgroundService.set(this, false)
     super.onDestroy()
   }

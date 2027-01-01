@@ -6,6 +6,13 @@ export type Notes = { version: string; items: [title: string, text: string][] };
 
 export const NOTES: Notes[] = [
   {
+    version: '1.0.34',
+    items: [
+      ['Radar dos sensores', 'Uma bússola estilo Stark com o campo magnético, a inclinação e a luz, tudo medido no próprio celular, sem pedir permissão.'],
+      ['Acha metal e ímã', 'O campo em µT sobe perto de metal; serve de detector simples.'],
+    ],
+  },
+  {
     version: '1.0.33',
     items: [
       ['Câmera segue suas mãos', 'Desenha os dedos, conta quantos estão levantados e reconhece gestos como joinha e paz e amor.'],

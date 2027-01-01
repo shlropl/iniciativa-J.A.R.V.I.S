@@ -43,6 +43,7 @@ import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
+import { Radar } from '../components/Radar';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, PARAM_INDEX, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
@@ -335,6 +336,7 @@ export function UltronPage() {
   const voiceSetupSeen = useRef(-1); // -1: not polled yet
   // Vision mode: the webcam fills the screen and each question carries one frame.
   const [vision, setVision] = useState(false);
+  const [radar, setRadar] = useState(false);
   // Pilot mode: Ultron drives the PC; the server owns it, so this only mirrors and switches it.
   const [pilot, setPilot] = useState('');
   // On a phone, Pilot works in other apps (lib/pilot.ts). It asks for support at every switch-on.
@@ -1973,7 +1975,7 @@ export function UltronPage() {
   const closeNews = () => (notesSeen(updates.mine), setNews(null));
   const goSettings = (page: SettingsPage | null) => (page ? setSettingsPage(page) : setShowSettings(false));
   useBack(onPhone() && (tv || updates.open || showNews || !!pilotCard || !!support || vision || !!sheet || page !== 'home' || showSettings || scan || !!setup), () =>
-    updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : vision ? setVision(false) : project ? setProject('') : page !== 'home' ? goPage('home') : tvMode(false),
+    updates.open ? updates.close() : showNews ? closeNews() : support ? closeSupport() : pilotCard ? setPilotCard(null) : scan ? setScan(false) : setup === 'start' ? closeSetup() : setup ? setSetup('start') : showSettings ? goSettings(pageBefore(settingsPage)) : sheet ? setSheet(null) : radar ? setRadar(false) : vision ? setVision(false) : project ? setProject('') : page !== 'home' ? goPage('home') : tvMode(false),
   );
 
   useEffect(() => {
@@ -2265,6 +2267,7 @@ export function UltronPage() {
       className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
       style={{ '--acc': accent } as React.CSSProperties}
     >
+      {radar && onPhone() && <Radar onExit={() => setRadar(false)} onAsk={ask} />}
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} onTv={onTv} mirror={tvCamera} onMirror={setTvCamera}
         onRoom={async (shots, signal) => {
           const room = await scanRoom(shots, phoneLink, signal);
@@ -2347,6 +2350,7 @@ export function UltronPage() {
           onLook={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
           onFile={(c) => (setStudio(keep(c)), goPage('projects'), setProject(c.id))}
           onVision={() => setVision((v) => !v)}
+          onRadar={() => setRadar(true)}
           onSettings={() => (setSettingsPage('menu'), setShowSettings(true))}
           onCore={onCore}
           onDraft={setDraft}

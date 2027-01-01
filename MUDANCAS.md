@@ -110,3 +110,8 @@ Ficaram de fora deste repositório: a pasta `.github` (automações do projeto o
 - `android/src-tauri/gen/android/app/src/main/java/com/ultron/phone/RoomScan.kt`
 - `android/src-tauri/gen/android/app/src/test/java/com/ultron/phone/RoomMeshTest.kt`
 - `frontend/src/lib/room.test.ts`
+- `android/src-tauri/gen/android/app/src/main/java/com/ultron/phone/Field.kt`
+- `android/src-tauri/gen/android/app/src/test/java/com/ultron/phone/FieldTest.kt`
+- `frontend/src/lib/radar.ts`
+- `frontend/src/lib/radar.test.ts`
+- `frontend/src/components/Radar.tsx`

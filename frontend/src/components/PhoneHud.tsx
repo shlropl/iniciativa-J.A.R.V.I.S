@@ -1,7 +1,7 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type TouchEvent } from 'react';
-import { ArrowUp, Camera, ChevronDown, ChevronLeft, ChevronRight, Crosshair, FolderOpen, Gamepad2, GraduationCap, LayoutGrid, ListChecks, MessageSquareText, Mic, Monitor, PenLine, Newspaper, Orbit, Pencil, PersonStanding, Play, Plus, RotateCw, Settings2, Square, Trash2, Tv, X } from 'lucide-react';
+import { Radar as RadarIcon, ArrowUp, Camera, ChevronDown, ChevronLeft, ChevronRight, Crosshair, FolderOpen, Gamepad2, GraduationCap, LayoutGrid, ListChecks, MessageSquareText, Mic, Monitor, PenLine, Newspaper, Orbit, Pencil, PersonStanding, Play, Plus, RotateCw, Settings2, Square, Trash2, Tv, X } from 'lucide-react';
 import { MAIN, type Chats } from '../lib/chats';
 import { onNativePhone } from '../lib/phone';
 import { allowPilot } from '../lib/pilot';
@@ -139,6 +139,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   onLook: () => void;
   onFile: (c: Creation) => void;
   onVision: () => void;
+  onRadar: () => void;
   onSettings: () => void;
   onCore: () => void;
   onDraft: (s: string) => void;
@@ -319,6 +320,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
           { name: 'Controle da TV', icon: Gamepad2, act: () => p.onPage('remote') },
           { name: 'Lousa', icon: PenLine, act: () => p.onPage('board') },
           { name: 'Câmera', icon: Camera, act: leave(p.onVision) },
+          { name: 'Radar', icon: RadarIcon, act: leave(p.onRadar) },
           { name: 'Conversa', icon: MessageSquareText, act: leave(() => p.onSheet('chat')) },
           { name: 'Pilot, usa o celular', icon: Crosshair, act: leave(p.onPilot), on: p.pilot },
           { name: 'Ensinar uma tarefa', icon: GraduationCap, act: leave(() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())) },
